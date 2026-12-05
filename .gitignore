@@ -1,5 +1,11 @@
 # build output
 myvoice/target/
+dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+bench.json
 
 # generated speech
 outputs/

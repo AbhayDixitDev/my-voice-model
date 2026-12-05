@@ -1,0 +1,68 @@
+name: build
+
+# Every push builds the Windows app and the Android APK (downloadable from the run's "Artifacts").
+# Pushing a tag like v0.2.0 also publishes both to a GitHub Release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: myvoice
+      - name: Build + package
+        shell: pwsh
+        run: ./scripts/package-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyVoice-windows-x64
+          path: dist/MyVoice-windows-x64.zip
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+      - name: Rename
+        run: cp android/app/build/outputs/apk/release/app-release.apk MyVoice-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyVoice-android
+          path: MyVoice-android.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            MyVoice-windows-x64.zip
+            MyVoice-android.apk
+          body: |
+            **Windows:** unzip, then run `install-windows.ps1` (right-click > Run with PowerShell). Needs VoiceStudio with its OmniVoice model installed.
+            **Android:** install `MyVoice-android.apk`, then enter the laptop link from the desktop app's "Use on your phone" card.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Teal rounded square with a sound-wave mark (same as the web app icon). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="512" android:viewportHeight="512">
+    <path android:fillColor="#0F9488"
+        android:pathData="M112,0h288a112,112 0,0 1,112 112v288a112,112 0,0 1,-112 112h-288a112,112 0,0 1,-112 -112v-288a112,112 0,0 1,112 -112z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="36" android:strokeLineCap="round"
+        android:pathData="M256,120v272M176,192v128M336,192v128M104,236v40M408,236v40" />
+</vector>
