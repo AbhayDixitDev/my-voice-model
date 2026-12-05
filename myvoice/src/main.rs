@@ -99,10 +99,35 @@ fn find_base() -> PathBuf {
 }
 
 fn load_config(base: &Path) -> Config {
-    match std::fs::read_to_string(base.join("myvoice.json")) {
+    let mut c: Config = match std::fs::read_to_string(base.join("myvoice.json")) {
         Ok(t) => serde_json::from_str(&t).unwrap_or_else(|e| die(&format!("myvoice.json: {e}"))),
         Err(_) => Config::default(),
+    };
+    // portable configs use %LOCALAPPDATA% etc.
+    for p in [&mut c.native_exe, &mut c.model, &mut c.codec, &mut c.python, &mut c.torch_model] {
+        *p = expand_env(p);
     }
+    c
+}
+
+/// Expand Windows-style %VAR% references.
+fn expand_env(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find('%') {
+            Some(j) => {
+                let name = &after[..j];
+                match std::env::var(name) { Ok(v) => out.push_str(&v), Err(_) => { out.push('%'); out.push_str(name); out.push('%'); } }
+                rest = &after[j + 1..];
+            }
+            None => { out.push_str(&rest[i..]); rest = ""; }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn save_config(base: &Path, cfg: &Config) {
