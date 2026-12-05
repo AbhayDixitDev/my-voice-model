@@ -20,9 +20,9 @@ if (-not (Test-Path $voiceStudio)) {
 }
 
 $shell = New-Object -ComObject WScript.Shell
-function New-Shortcut($path, $args, $desc) {
+function New-Shortcut([string]$path, [string]$arguments, [string]$desc) {
     $s = $shell.CreateShortcut($path)
-    $s.TargetPath = $exe; $s.Arguments = $args; $s.WorkingDirectory = $dst
+    $s.TargetPath = $exe; $s.Arguments = $arguments; $s.WorkingDirectory = $dst
     $s.Description = $desc; $s.WindowStyle = 7   # start minimised: the app window is the browser
     $s.Save()
 }
