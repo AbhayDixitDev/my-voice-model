@@ -2,72 +2,328 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#111318">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>My Voice</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
 <style>
-  :root { color-scheme: dark; }
-  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #111318; color: #e8e8ea;
-         display: flex; justify-content: center; }
-  main { width: 100%; max-width: 560px; padding: 24px 16px; box-sizing: border-box; }
-  h1 { font-size: 20px; margin: 0 0 16px; }
-  textarea { width: 100%; min-height: 140px; box-sizing: border-box; padding: 12px; border-radius: 10px;
-             border: 1px solid #333842; background: #1a1d24; color: inherit; font: inherit; resize: vertical; }
-  .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
-  button { flex: 1; padding: 14px; border: 0; border-radius: 10px; background: #4f7cff; color: #fff;
-           font: 600 16px system-ui; cursor: pointer; }
-  button:disabled { opacity: .5; }
-  select { padding: 12px; border-radius: 10px; background: #1a1d24; color: inherit; border: 1px solid #333842; }
-  audio { width: 100%; margin-top: 16px; }
-  #status { color: #9aa0ab; font-size: 14px; margin-top: 8px; min-height: 1.5em; }
-  ul { list-style: none; padding: 0; margin: 16px 0 0; }
-  li { padding: 8px 0; border-top: 1px solid #23262e; font-size: 14px; display: flex; gap: 8px; align-items: center; }
-  li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  li a { color: #8fb0ff; }
+  :root {
+    --bg: #0b0d12; --panel: #12151c; --panel-2: #181c25; --line: #232835;
+    --text: #e9ebf0; --muted: #8b92a3; --accent: #7c8cff; --accent-2: #b28cff;
+    --ok: #3ccf91; --warn: #f2b84b; --err: #ff6b6b; --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+  body::before { content: ""; position: fixed; inset: -20% -10% auto; height: 60vh; z-index: -1;
+    background: radial-gradient(60% 60% at 30% 30%, #7c8cff22, transparent 70%),
+                radial-gradient(50% 50% at 75% 20%, #b28cff1c, transparent 70%); pointer-events: none; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 40px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+  .logo { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 24px #7c8cff40; }
+  .logo svg { width: 22px; height: 22px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .pill { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 13px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .dot.busy { background: var(--warn); animation: pulse 1s infinite; }
+  .dot.err { background: var(--err); }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  .grid { display: grid; grid-template-columns: 1fr 320px; gap: 18px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .pill .lbl { display: none; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+
+  .composer textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--text); border-radius: 12px; padding: 14px 16px; font: inherit; font-size: 16px; outline: none; transition: border-color .15s; }
+  .composer textarea:focus { border-color: var(--accent); }
+  .meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { border: 1px solid var(--line); background: transparent; color: var(--muted); padding: 5px 10px; border-radius: 999px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .chip:hover { color: var(--text); border-color: #384056; }
+
+  .speak { margin-top: 14px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 15px;
+    border: 0; border-radius: 12px; cursor: pointer; color: #fff; font: 600 16px "Segoe UI", system-ui, sans-serif;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 8px 28px #7c8cff35; transition: transform .1s, opacity .2s; }
+  .speak:active { transform: scale(.99); }
+  .speak:disabled { opacity: .6; cursor: progress; }
+  .speak kbd { font: 12px system-ui; opacity: .75; border: 1px solid #ffffff40; border-radius: 6px; padding: 1px 6px; }
+  .spinner { width: 18px; height: 18px; border: 2px solid #ffffff55; border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; display: none; }
+  .busy .spinner { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .player { margin-top: 16px; display: none; }
+  .player.show { display: block; }
+  .wave { height: 56px; width: 100%; display: block; border-radius: 10px; background: var(--panel-2); }
+  .player-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .icon-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); display: grid; place-items: center; cursor: pointer; }
+  .icon-btn:hover { border-color: var(--accent); }
+  .stat { color: var(--muted); font-size: 13px; }
+  .stat b { color: var(--text); font-weight: 600; }
+  a.dl { margin-left: auto; color: var(--accent); text-decoration: none; font-size: 13.5px; }
+
+  label.f { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
+  label.f:first-of-type { margin-top: 0; }
+  select, input[type=range] { width: 100%; }
+  select { appearance: none; background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238b92a3' fill='none' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center;
+    color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 34px 10px 12px; font: inherit; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); padding: 8px 4px; border-radius: 8px; font: inherit; font-size: 13.5px; cursor: pointer; }
+  .seg button.on { background: #2a3042; color: var(--text); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  input[type=range] { accent-color: var(--accent); }
+  .apply { margin-top: 14px; width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
+  .apply:hover { border-color: var(--accent); }
+
+  .hw { display: grid; gap: 8px; font-size: 13px; }
+  .hw div { display: flex; justify-content: space-between; gap: 12px; }
+  .hw span:first-child { color: var(--muted); }
+  .hw span:last-child { text-align: right; }
+  .bench { margin-top: 10px; font-size: 12.5px; }
+  .bench-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin: 6px 0; }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+
+  .history { margin-top: 18px; }
+  .h-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .h-item:first-child { border-top: 0; }
+  .h-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .empty { color: var(--muted); font-size: 13px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0; background: #1d2230; border: 1px solid var(--line);
+    padding: 10px 16px; border-radius: 10px; font-size: 14px; transition: .25s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
 </style>
 </head>
 <body>
-<main>
-  <h1>My Voice</h1>
-  <textarea id="text" placeholder="Type what you want to say..."></textarea>
-  <div class="row">
-    <select id="steps" title="Quality vs speed">
-      <option value="8">Fastest</option>
-      <option value="16" selected>Fast</option>
-      <option value="32">Best</option>
-    </select>
-    <button id="go">Speak</button>
+<div class="wrap">
+  <header>
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M7 8v8M17 8v8M3 11v2M21 11v2"/></svg></div>
+    <div><h1>My Voice</h1><div class="sub">Type anything and hear it in your own voice</div></div>
+    <div class="pill"><span class="dot" id="dot"></span><span class="lbl" id="engineLabel">Connecting…</span></div>
+  </header>
+
+  <div class="grid">
+    <section>
+      <div class="card composer">
+        <textarea id="text" placeholder="Type or paste what you want to hear…" autofocus></textarea>
+        <div class="meta"><span id="count">0 characters</span><span>Ctrl + Enter to speak</span></div>
+        <div class="chips">
+          <button class="chip">Hello! This is my own AI voice.</button>
+          <button class="chip">Good morning team, here is today's update.</button>
+          <button class="chip">Thank you for your time. Have a great day!</button>
+        </div>
+        <button class="speak" id="go"><span class="spinner"></span><span id="goLabel">Speak</span><kbd>Ctrl ↵</kbd></button>
+
+        <div class="player" id="player">
+          <canvas class="wave" id="wave"></canvas>
+          <div class="player-row">
+            <button class="icon-btn" id="play" title="Play / pause"><svg id="playIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg></button>
+            <span class="stat" id="stat"></span>
+            <a class="dl" id="dl" download="my-voice.wav">Download WAV</a>
+          </div>
+          <audio id="audio"></audio>
+        </div>
+      </div>
+
+      <div class="card history">
+        <h2>Recent</h2>
+        <div id="history"><div class="empty">Nothing yet. Your clips will appear here.</div></div>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>Settings</h2>
+        <label class="f">Quality</label>
+        <div class="seg" id="quality">
+          <button data-steps="8">Fastest</button>
+          <button data-steps="16" class="on">Balanced</button>
+          <button data-steps="32">Best</button>
+        </div>
+        <div class="hint">Fewer steps means faster results. Best sounds the most natural.</div>
+
+        <label class="f" for="backend">Run on</label>
+        <select id="backend"></select>
+        <div class="hint" id="backendHint">Auto picks the fastest option on this computer.</div>
+
+        <div id="threadsBox">
+          <label class="f" for="threads">CPU threads: <b id="threadsVal"></b></label>
+          <input type="range" id="threads" min="1" max="12" step="1">
+        </div>
+
+        <label class="f" for="lang">Language</label>
+        <select id="lang">
+          <option>English</option><option>Hindi</option><option value="Auto">Auto-detect</option>
+        </select>
+
+        <button class="apply" id="apply">Apply settings</button>
+      </div>
+
+      <div class="card" style="margin-top:18px">
+        <h2>This computer</h2>
+        <div class="hw" id="hw"><div><span>Loading…</span><span></span></div></div>
+        <div class="bench" id="bench"></div>
+        <button class="apply" id="runBench">Test speed on every device</button>
+      </div>
+
+      <div class="card" style="margin-top:18px" id="phoneCard" hidden>
+        <h2>Use on your phone</h2>
+        <div class="hint" style="margin-top:0">Connect your phone to the same Wi-Fi, open this link, then tap <b>Add to Home screen</b>.</div>
+        <div class="hw" style="margin-top:10px"><div><span>Link</span><span id="lanUrl" style="user-select:all"></span></div></div>
+      </div>
+    </aside>
   </div>
-  <div id="status"></div>
-  <audio id="player" controls></audio>
-  <ul id="history"></ul>
-</main>
+</div>
+<div class="toast" id="toast"></div>
+
 <script>
 const $ = id => document.getElementById(id);
-$('go').onclick = async () => {
-  const text = $('text').value.trim();
-  if (!text) return;
-  $('go').disabled = true;
-  $('status').textContent = 'Generating...';
-  const t = performance.now();
+let sys = null, steps = 16, busyTimer = null;
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+function setStatus(kind, label) { $('dot').className = 'dot ' + kind; $('engineLabel').textContent = label; }
+
+async function loadSystem() {
   try {
-    const r = await fetch('/v1/audio/speech', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({input: text, steps: +$('steps').value})
-    });
-    if (!r.ok) throw new Error((await r.json()).error || r.status);
-    const url = URL.createObjectURL(await r.blob());
-    $('player').src = url; $('player').play();
-    $('status').textContent = `Done in ${((performance.now() - t) / 1000).toFixed(1)} s`;
-    const li = document.createElement('li');
-    const s = document.createElement('span'); s.textContent = text;
-    const a = document.createElement('a'); a.href = url; a.download = 'myvoice.wav'; a.textContent = 'Download';
-    li.append(s, a); $('history').prepend(li);
-  } catch (e) {
-    $('status').textContent = 'Error: ' + e.message;
-  } finally { $('go').disabled = false; }
+    sys = await (await fetch('/api/system')).json();
+    const s = sys.settings;
+    const sel = $('backend'); sel.innerHTML = '';
+    for (const b of sys.backends) {
+      const o = document.createElement('option'); o.value = b.id;
+      o.textContent = b.label + (b.available ? '' : ' (not available)'); o.disabled = !b.available;
+      sel.append(o);
+    }
+    sel.value = s.backend;
+    steps = s.steps; document.querySelectorAll('#quality button').forEach(b => b.classList.toggle('on', +b.dataset.steps === steps));
+    $('threads').max = sys.hardware.threads; $('threads').value = s.threads || sys.hardware.threads; $('threadsVal').textContent = $('threads').value;
+    $('lang').value = s.language;
+    toggleThreads();
+    const h = sys.hardware;
+    $('hw').innerHTML = '';
+    const rows = [['CPU', h.cpu], ['Cores / threads', h.cores + ' / ' + h.threads], ['Memory', h.ram_gb + ' GB'],
+      ...h.gpus.map((g, i) => ['GPU ' + (i + 1), g.name + (g.vram_mb ? ` · ${(g.vram_mb / 1024).toFixed(1)} GB` : '')])];
+    for (const [k, v] of rows) { const d = document.createElement('div'); d.innerHTML = '<span></span><span></span>'; d.children[0].textContent = k; d.children[1].textContent = v; $('hw').append(d); }
+    renderBench(sys.bench);
+    setStatus(sys.engine.ready ? 'ok' : 'busy', (sys.engine.ready ? 'Ready · ' : 'Loading · ') + sys.engine.label);
+    if (!sys.engine.ready) setTimeout(loadSystem, 1500);
+  } catch { setStatus('err', 'Server offline'); setTimeout(loadSystem, 3000); }
+}
+
+function renderBench(b) {
+  const box = $('bench'); box.innerHTML = '';
+  if (!b || !b.length) return;
+  const max = Math.max(...b.filter(r => r.ms).map(r => r.ms));
+  for (const r of b) {
+    const row = document.createElement('div'); row.className = 'bench-row';
+    row.innerHTML = '<span></span><b></b><div class="bar"><i></i></div>';
+    row.children[0].textContent = r.label;
+    row.children[1].textContent = r.ms ? (r.ms / 1000).toFixed(1) + ' s' : 'failed';
+    row.querySelector('i').style.width = r.ms ? Math.max(4, 100 * (1 - (r.ms / max) * .85)) + '%' : '0';
+    box.append(row);
+  }
+}
+
+function toggleThreads() { const id = $('backend').value; $('threadsBox').style.display = /cpu/.test(id) || id === 'auto' ? '' : 'none'; }
+$('backend').onchange = toggleThreads;
+$('threads').oninput = () => $('threadsVal').textContent = $('threads').value;
+document.querySelectorAll('#quality button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#quality button').forEach(x => x.classList.remove('on')); b.classList.add('on'); steps = +b.dataset.steps;
+});
+
+$('apply').onclick = async () => {
+  setStatus('busy', 'Applying…');
+  const r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ backend: $('backend').value, steps, threads: +$('threads').value, language: $('lang').value }) });
+  const j = await r.json(); if (!r.ok) return toast(j.error || 'Could not apply settings');
+  toast('Settings saved'); loadSystem();
 };
+
+$('runBench').onclick = async () => {
+  $('runBench').disabled = true; $('runBench').textContent = 'Testing… this takes a few minutes';
+  setStatus('busy', 'Testing devices…');
+  try { const j = await (await fetch('/api/bench', { method: 'POST' })).json(); renderBench(j.bench); toast('Fastest: ' + (j.best || '—')); }
+  catch { toast('Speed test failed'); }
+  $('runBench').disabled = false; $('runBench').textContent = 'Test speed on every device'; loadSystem();
+};
+
+const ta = $('text');
+ta.oninput = () => $('count').textContent = ta.value.length + ' characters';
+document.querySelectorAll('.chip').forEach(c => c.onclick = () => { ta.value = c.textContent; ta.oninput(); ta.focus(); });
+ta.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); speak(); } };
+$('go').onclick = speak;
+
+async function speak() {
+  const text = ta.value.trim(); if (!text || $('go').disabled) return;
+  $('go').disabled = true; $('go').classList.add('busy');
+  const t0 = performance.now();
+  busyTimer = setInterval(() => $('goLabel').textContent = `Generating… ${((performance.now() - t0) / 1000).toFixed(0)}s`, 250);
+  setStatus('busy', 'Generating…');
+  try {
+    const r = await fetch('/v1/audio/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ input: text, steps }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'HTTP ' + r.status); }
+    const blob = await r.blob(); const secs = (performance.now() - t0) / 1000;
+    const url = URL.createObjectURL(blob);
+    const dur = await show(url, blob);
+    $('stat').innerHTML = `<b>${dur.toFixed(1)}s</b> of audio in <b>${secs.toFixed(1)}s</b>`;
+    addHistory(text, url, dur, secs);
+    setStatus('ok', 'Ready · ' + (sys?.engine.label || ''));
+  } catch (e) { toast('Error: ' + e.message); setStatus('err', 'Error'); }
+  clearInterval(busyTimer); $('goLabel').textContent = 'Speak'; $('go').disabled = false; $('go').classList.remove('busy');
+}
+
+async function show(url, blob) {
+  $('player').classList.add('show'); $('dl').href = url;
+  const a = $('audio'); a.src = url; a.play().catch(() => {});
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer()); drawWave(buf.getChannelData(0)); ctx.close();
+    return buf.duration;
+  } catch { return a.duration || 0; }
+}
+
+function drawWave(data) {
+  const c = $('wave'), dpr = devicePixelRatio || 1; c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
+  const g = c.getContext('2d'), bars = Math.floor(c.width / (4 * dpr)), step = Math.floor(data.length / bars), mid = c.height / 2;
+  const grad = g.createLinearGradient(0, 0, c.width, 0); grad.addColorStop(0, '#7c8cff'); grad.addColorStop(1, '#b28cff');
+  g.fillStyle = grad;
+  for (let i = 0; i < bars; i++) {
+    let m = 0; for (let j = 0; j < step; j++) m = Math.max(m, Math.abs(data[i * step + j] || 0));
+    const h = Math.max(2 * dpr, m * c.height * .9); g.fillRect(i * 4 * dpr, mid - h / 2, 2.5 * dpr, h);
+  }
+}
+
+const audio = $('audio');
+$('play').onclick = () => audio.paused ? audio.play() : audio.pause();
+audio.onplay = () => $('playIcon').innerHTML = '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>';
+audio.onpause = audio.onended = () => $('playIcon').innerHTML = '<path d="M7 4v16l13-8z"/>';
+
+function addHistory(text, url, dur, secs) {
+  const h = $('history'); if (h.querySelector('.empty')) h.innerHTML = '';
+  const row = document.createElement('div'); row.className = 'h-item';
+  row.innerHTML = '<button class="icon-btn" title="Play"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg></button><span class="h-text"></span><span class="h-meta"></span><a class="dl" download="my-voice.wav">Download</a>';
+  row.querySelector('.h-text').textContent = text;
+  row.querySelector('.h-meta').textContent = `${dur.toFixed(1)}s · made in ${secs.toFixed(1)}s`;
+  row.querySelector('a').href = url;
+  row.querySelector('button').onclick = () => { audio.src = url; audio.play(); };
+  h.prepend(row);
+}
+
+loadSystem();
+fetch('/api/lan').then(r => r.json()).then(j => {
+  // only shown when the server listens on the network (myvoice serve --host 0.0.0.0)
+  if (j.lan && j.urls.length) { $('lanUrl').textContent = j.urls[0]; $('phoneCard').hidden = false; }
+}).catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 </script>
 </body>
 </html>

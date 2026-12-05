@@ -13,6 +13,10 @@ OpenWhispr recordings ──► build_voice_model.py ──► reference/ (clean
                └─ mcp    tool for AI agents
 ```
 
+> **Status, speed numbers and roadmap:** [docs/PROGRESS.md](docs/PROGRESS.md). To compare voices, listen to the files in [samples/](samples/).
+
+**Quick start:** double-click `myvoice\target\release\myvoice.exe`. It loads the engine on the fastest device and opens the app.
+
 ## Use it
 
 ```powershell
@@ -48,7 +52,8 @@ This exposes one tool, `speak(text, play?)`. It writes a WAV file to `outputs/` 
 | `engine`, `model`, `codec` | omnivoice.cpp `tts-server` binary and its GGUF model files |
 | `ref_wav`, `ref_text` | the voice reference clip and its exact transcript |
 | `steps` | decoding steps: 8 is fastest, 16 is the default, 32 gives the best quality |
-| `device` | `GGML_VK_VISIBLE_DEVICES`: `1` is the NVIDIA MX550, `0` is the Intel iGPU |
+| `backend` | `auto`, `cuda`, `vulkan:N`, `cpu` (run `myvoice devices`) |
+| `threads` | CPU threads for the `cpu` backend |
 | `language` | `English`, `Hindi`, … |
 
 ## Rebuild the voice
