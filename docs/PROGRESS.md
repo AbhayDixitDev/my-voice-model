@@ -18,6 +18,35 @@ Type text and get speech in Abhay Dixit's own voice. It should be fast, run offl
 | 6 | Multiple backends with automatic choice. The user can override it in the UI, with flags, or in `myvoice.json`. | ✅ |
 | 7 | Installable phone app (PWA) served by the laptop over Wi-Fi. | ✅ (not yet tried on a phone) |
 | 8 | Private GitHub repo under AbhayDixitDev with a repo-only git identity. | ✅ |
+| 9 | Hindi + English mixed speech: Devanagari mix gave 16.7 s of audio in 24 s, Roman Hinglish 15.3 s in 18.6 s (samples `05`, `06`). | ✅ |
+| 10 | UI redesign: bright light theme by default, grey dark mode with a toggle, teal accent, no purple. | ✅ |
+| 11 | Windows installer (`scripts/install-windows.ps1`): Start-menu and desktop shortcuts, optional phone access with a firewall rule, and an uninstaller. | ✅ written, waiting on the local install test |
+| 12 | Android app (`android/`): native wrapper around the web UI, asks for the laptop link on first run, accepts "Share → My Voice" from any app. | ✅ written; the APK is built by CI |
+| 13 | **Build pipeline** (`.github/workflows/build.yml`): every push builds the Windows zip and the Android APK. A `v*` tag publishes both to GitHub Releases. | 🔄 first run in progress |
+
+## Working on now
+
+- Watching the first CI run. Then fixing any Android or Windows build errors, because Java and the Android SDK aren't on the laptop and CI is the first real build.
+- Testing the Windows package and installer on the laptop.
+- After CI is green: tag `v0.1.0` so the APK and zip can be downloaded from GitHub Releases.
+
+## Plan
+
+| Phase | What | Status |
+|---|---|---|
+| 1 | Voice from existing recordings, zero-shot clone | ✅ |
+| 2 | Fast Rust app: CLI, API, MCP, auto device choice | ✅ |
+| 3 | Installable apps: Windows installer, Android APK, PWA; CI pipeline | 🔄 |
+| 4 | Better voice: record a clean 10–15 s reference in a quiet room (English plus some Hindi), A/B it against the current one | ⏳ needs a recording from Abhay |
+| 5 | Faster long text: split into sentences and stream audio, so the first words play within ~2–3 s | ⏳ |
+| 6 | Optional fine-tune on `dataset/` (F5-TTS / XTTS) if zero-shot similarity isn't enough | ⏳ |
+| 7 | Optional: an HTTPS tunnel so the phone works away from home Wi-Fi | ⏳ |
+
+## Install (once CI is green)
+
+**Windows:** download `MyVoice-windows-x64.zip` from the GitHub Actions artifact or Release, unzip it, then right-click `install-windows.ps1` and choose **Run with PowerShell**. Add `-Phone` to allow phone access. VoiceStudio and its OmniVoice model must already be installed.
+
+**Android:** download `MyVoice-android.apk` and install it, allowing "install unknown apps". Open it and paste the laptop link from the desktop app's **Use on your phone** card. Long-press Back to change the link later.
 
 ## Speed (this laptop: i5-1335U, 16 GB, Intel Iris Xe + NVIDIA MX550 2 GB)
 
@@ -94,14 +123,6 @@ myvoice.exe (Rust)
  ├─ pwa.rs     manifest, service worker, icon (installable app)
  └─ index.html the UI
 ```
-
-## Next steps
-
-1. **Voice quality:** record 10–15 s of clear, natural speech in a quiet room (English plus a little Hindi) and set it as `ref_wav`/`ref_text`. A better reference gives a better clone.
-2. Try the phone app on a real phone.
-3. Bundle a portable Windows zip (exe + config + reference) and an installer shortcut.
-4. Optional: fine-tune on `dataset/` (F5-TTS / XTTS) if zero-shot similarity isn't good enough.
-5. Optional: stream audio sentence by sentence, so playback starts within ~2 s on long text.
 
 ## Known limits
 
