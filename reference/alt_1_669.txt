@@ -1,0 +1,1 @@
+sample email template instead of we can show placeholder text and let the employee write the full email content

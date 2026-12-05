@@ -1,0 +1,13 @@
+# build output
+myvoice/target/
+
+# generated speech
+outputs/
+*.output
+
+# private: full dictation recordings + work transcripts (regenerate with build_voice_model.py)
+dataset/
+quality_report.json
+
+__pycache__/
+*.log

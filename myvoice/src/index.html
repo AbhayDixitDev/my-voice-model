@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111318">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>My Voice</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #111318; color: #e8e8ea;
+         display: flex; justify-content: center; }
+  main { width: 100%; max-width: 560px; padding: 24px 16px; box-sizing: border-box; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  textarea { width: 100%; min-height: 140px; box-sizing: border-box; padding: 12px; border-radius: 10px;
+             border: 1px solid #333842; background: #1a1d24; color: inherit; font: inherit; resize: vertical; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  button { flex: 1; padding: 14px; border: 0; border-radius: 10px; background: #4f7cff; color: #fff;
+           font: 600 16px system-ui; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  select { padding: 12px; border-radius: 10px; background: #1a1d24; color: inherit; border: 1px solid #333842; }
+  audio { width: 100%; margin-top: 16px; }
+  #status { color: #9aa0ab; font-size: 14px; margin-top: 8px; min-height: 1.5em; }
+  ul { list-style: none; padding: 0; margin: 16px 0 0; }
+  li { padding: 8px 0; border-top: 1px solid #23262e; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+  li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li a { color: #8fb0ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>My Voice</h1>
+  <textarea id="text" placeholder="Type what you want to say..."></textarea>
+  <div class="row">
+    <select id="steps" title="Quality vs speed">
+      <option value="8">Fastest</option>
+      <option value="16" selected>Fast</option>
+      <option value="32">Best</option>
+    </select>
+    <button id="go">Speak</button>
+  </div>
+  <div id="status"></div>
+  <audio id="player" controls></audio>
+  <ul id="history"></ul>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+$('go').onclick = async () => {
+  const text = $('text').value.trim();
+  if (!text) return;
+  $('go').disabled = true;
+  $('status').textContent = 'Generating...';
+  const t = performance.now();
+  try {
+    const r = await fetch('/v1/audio/speech', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({input: text, steps: +$('steps').value})
+    });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    const url = URL.createObjectURL(await r.blob());
+    $('player').src = url; $('player').play();
+    $('status').textContent = `Done in ${((performance.now() - t) / 1000).toFixed(1)} s`;
+    const li = document.createElement('li');
+    const s = document.createElement('span'); s.textContent = text;
+    const a = document.createElement('a'); a.href = url; a.download = 'myvoice.wav'; a.textContent = 'Download';
+    li.append(s, a); $('history').prepend(li);
+  } catch (e) {
+    $('status').textContent = 'Error: ' + e.message;
+  } finally { $('go').disabled = false; }
+};
+</script>
+</body>
+</html>

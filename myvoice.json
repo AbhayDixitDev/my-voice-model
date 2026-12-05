@@ -1,0 +1,14 @@
+{
+  "engine": "C:\\Users\\abhay.dixit_pabbly\\AppData\\Local\\Programs\\VoiceStudio\\resources\\bin\\tts-server-windows-x86_64.exe",
+  "model": "E:\\VoiceStudio_data\\models\\omnivoice-base-Q8_0.gguf",
+  "codec": "E:\\VoiceStudio_data\\models\\omnivoice-tokenizer-Q8_0.gguf",
+  "ref_wav": "reference\\alt_1_669.wav",
+  "ref_text": "reference\\alt_1_669.txt",
+  "language": "English",
+  "steps": 16,
+  "device": "cpu",
+  "engine_port": 8181,
+  "port": 5050,
+  "host": "127.0.0.1",
+  "out_dir": "outputs"
+}
