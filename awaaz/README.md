@@ -47,7 +47,7 @@ text ─► text front-end ─► English sentence ─────► English Po
 cargo build --release -p awaaz-app            # target/release/awaaz-desktop.exe
 cargo build --release -p awaaz                # CLI: awaaz say Abhay "text" out.wav
 
-# Android: ANDROID_HOME, ANDROID_NDK_ROOT (r27), JDK 17, cargo-apk;
+# Android: ANDROID_HOME, ANDROID_NDK_ROOT and ANDROID_NDK (r30, needed by Slint's Skia), JDK 17, cargo-apk;
 # libonnxruntime.so from the onnxruntime-android AAR goes in app/android-libs/arm64-v8a/
 cd app && cargo apk build --release --lib
 ```

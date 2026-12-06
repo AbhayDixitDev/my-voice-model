@@ -53,6 +53,7 @@ export component AppWindow inherits Window {
     in-out property <bool> low-ram: true;
     in property <bool> recording: false;
     in-out property <string> new-voice-name: "";
+    in property <length> top-inset: 0px;       // status bar on Android
 
     callback speak();
     callback stop();
@@ -65,6 +66,7 @@ export component AppWindow inherits Window {
     ScrollView {
         VerticalLayout {
             padding: 16px;
+            padding-top: 16px + root.top-inset;
             spacing: 14px;
 
             // header
@@ -80,7 +82,7 @@ export component AppWindow inherits Window {
                     spacing: 10px;
                     Text { text: "Pehli baar setup"; font-size: 18px; font-weight: 700; color: Theme.ink; }
                     Text {
-                        text: "Voice models download karne hain (English + Hindi, lagbhag 390 MB, ek hi baar). Iske baad app bina internet ke chalega.";
+                        text: "Voice models download karne hain (English + Hindi, lagbhag 330 MB, ek hi baar). Iske baad app bina internet ke chalega.";
                         wrap: word-wrap; color: Theme.muted;
                     }
                     BigButton { text: root.busy ? "Download ho raha hai..." : "Models download karo"; enabled: !root.busy; clicked => { root.download(); } }
@@ -110,8 +112,8 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         spacing: 10px;
                         BigButton {
-                            text: root.playing || root.busy ? "■  Roko" : "▶  Bolo";
-                            base: root.playing || root.busy ? Theme.danger : Theme.accent;
+                            text: root.playing || (root.busy && root.models-ready) ? "■  Roko" : "▶  Bolo";
+                            base: root.playing || (root.busy && root.models-ready) ? Theme.danger : Theme.accent;
                             enabled: root.models-ready && (root.text != "" || root.playing || root.busy);
                             clicked => { if (root.playing || root.busy) { root.stop(); } else { root.speak(); } }
                         }
@@ -153,7 +155,7 @@ export component AppWindow inherits Window {
                         spacing: 8px;
                         LineEdit { text <=> root.new-voice-name; placeholder-text: "Naam, e.g. Abhay2"; }
                         Button {
-                            text: root.recording ? "🎙 Recording..." : "🎙 Record (10s)";
+                            text: root.recording ? "Recording..." : "Record (10s)";
                             enabled: !root.recording && !root.busy && root.models-ready;
                             clicked => { root.record-voice(); }
                         }

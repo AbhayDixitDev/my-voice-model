@@ -77,6 +77,7 @@ impl Engine {
         let mut v: Vec<String> = std::fs::read_dir(&self.voices_dir).into_iter().flatten().flatten()
             .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".wav")).map(|n| n.split('.').next().unwrap_or(n).to_string()))
             .collect();
+        v.retain(|n| !n.is_empty());
         v.sort();
         v.dedup();
         v

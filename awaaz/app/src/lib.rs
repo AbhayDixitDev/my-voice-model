@@ -49,6 +49,7 @@ pub fn run(data_dir: PathBuf, output_dir: PathBuf) -> Result<()> {
     awaaz::text::load_dictionary_static(DICT);
 
     let ui = AppWindow::new()?;
+    if cfg!(target_os = "android") { ui.set_top_inset(30.0); }
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 4);
     let ready = download::models_ready(&paths.models);
     ui.set_models_ready(ready);
@@ -227,9 +228,11 @@ error: {:?}
                 if peak < 0.02 { bail!("mic se awaaz nahi aayi, dobara try karo"); }
                 let gain = 0.7 / peak;
                 let pcm24: Vec<f32> = pcm24.iter().map(|v| v * gain).collect();
-                let tmp = std::env::temp_dir().join("awaaz_rec.wav");
+                let tmp = paths.voices.join(".recording.wav");
                 awaaz::wav::write_pcm16(&tmp, &pcm24)?;
-                engine.add_voice(&name, &tmp)?;
+                let added = engine.add_voice(&name, &tmp);
+                let _ = std::fs::remove_file(&tmp);
+                added?;
                 let list = engine.voices();
                 let idx = list.iter().position(|v| *v == name).unwrap_or(0) as i32;
                 set_ui(&weak, move |ui| {

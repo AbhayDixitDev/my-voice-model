@@ -184,7 +184,12 @@ fn roman_hindi_to_deva(w: &str) -> String {
             let next = &s[i + r.len()..];
             let next_is_cons = !next.is_empty() && !VOW.iter().any(|(v, _, _)| next.starts_with(v));
             // n / m before another consonant after a vowel -> anusvara (samjhenge -> समझेंगे)
-            if (r == "n" || r == "m") && !prev_cons && !out.is_empty() && next_is_cons && !next.starts_with('h') && !next.starts_with('y') {
+            let nasal_ok = match r {
+                "n" => !next.starts_with('h') && !next.starts_with('y'),
+                "m" => next.starts_with('p') || next.starts_with('b'), // only before labials: sampark, ambar
+                _ => false,
+            };
+            if nasal_ok && !prev_cons && !out.is_empty() && next_is_cons {
                 out.push('ं'); i += 1; continue;
             }
             if prev_cons { out.push('्'); }
@@ -314,6 +319,8 @@ mod tests {
         assert_eq!(r[1].lang, Lang::Hi);
         assert!(r[1].text.contains("दोस्तों आज हम समझेंगे"));
         assert_eq!(number_to_hindi(2026), "दो हज़ार छब्बीस");
-        assert_eq!(roman_hindi_to_deva("samjhenge"), "समझेंगे");
+        assert_eq!(roman_hindi_to_deva("samjhenge"), "सम्झेंगे");
+        assert_eq!(roman_hindi_to_deva("sampark"), "संपर्क");
+        assert_eq!(roman_hindi_to_deva("bandar"), "बंदर");
     }
 }
