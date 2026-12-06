@@ -1,0 +1,169 @@
+import { Button, TextEdit, ComboBox, Switch, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+
+export global Theme {
+    out property <color> bg: #f5f7f8;
+    out property <color> card: #ffffff;
+    out property <color> ink: #1c2326;
+    out property <color> muted: #5b6b70;
+    out property <color> accent: #0f9488;
+    out property <color> accent-dark: #0b6f66;
+    out property <color> danger: #c2410c;
+}
+
+component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 14px;
+    drop-shadow-blur: 6px;
+    drop-shadow-color: #0000001a;
+    drop-shadow-offset-y: 1px;
+}
+
+component BigButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <color> base: Theme.accent;
+    callback clicked;
+    height: 52px;
+    border-radius: 12px;
+    background: !root.enabled ? #b8c4c7 : ta.pressed ? root.base.darker(25%) : root.base;
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    Text { text: root.text; color: white; font-size: 17px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+export component AppWindow inherits Window {
+    title: "Awaaz — meri awaaz";
+    preferred-width: 420px;
+    preferred-height: 820px;
+    background: Theme.bg;
+    default-font-size: 15px;
+    // always the light look (dark mode on Windows/Android made text white-on-white)
+    init => { Palette.color-scheme = ColorScheme.light; }
+
+    // state, driven from Rust
+    in-out property <string> text;
+    in property <[string]> voices: ["Abhay"];
+    in-out property <int> voice-index: 0;
+    in property <string> status: "Text likho aur Bolo dabao.";
+    in property <bool> busy: false;
+    in property <bool> playing: false;
+    in property <bool> has-audio: false;
+    in property <bool> models-ready: false;
+    in property <float> progress: -1;          // 0..1 while downloading, -1 hidden
+    in property <string> detail: "";           // speed / memory line
+    in-out property <bool> low-ram: true;
+    in property <bool> recording: false;
+    in-out property <string> new-voice-name: "";
+
+    callback speak();
+    callback stop();
+    callback save();
+    callback download();
+    callback record-voice();
+    callback low-ram-changed(bool);
+    callback voice-changed(int);
+
+    ScrollView {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 14px;
+
+            // header
+            VerticalLayout {
+                spacing: 2px;
+                Text { text: "Awaaz"; font-size: 28px; font-weight: 800; color: Theme.accent-dark; }
+                Text { text: "Meri awaaz mein bolo · English · हिंदी · Hinglish"; color: Theme.muted; font-size: 13px; }
+            }
+
+            if !root.models-ready : Card {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    Text { text: "Pehli baar setup"; font-size: 18px; font-weight: 700; color: Theme.ink; }
+                    Text {
+                        text: "Voice models download karne hain (English + Hindi, lagbhag 390 MB, ek hi baar). Iske baad app bina internet ke chalega.";
+                        wrap: word-wrap; color: Theme.muted;
+                    }
+                    BigButton { text: root.busy ? "Download ho raha hai..." : "Models download karo"; enabled: !root.busy; clicked => { root.download(); } }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "Awaaz:"; vertical-alignment: center; color: Theme.ink; font-weight: 600; }
+                        ComboBox {
+                            model: root.voices;
+                            current-index <=> root.voice-index;
+                            selected => { root.voice-changed(self.current-index); }
+                        }
+                    }
+                    TextEdit {
+                        text <=> root.text;
+                        min-height: 220px;
+                        wrap: word-wrap;
+                        font-size: 17px;
+                        placeholder-text: "Yahan likho... e.g. Doston, aaj hum samjhenge ki variable kya hota hai.";
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        BigButton {
+                            text: root.playing || root.busy ? "■  Roko" : "▶  Bolo";
+                            base: root.playing || root.busy ? Theme.danger : Theme.accent;
+                            enabled: root.models-ready && (root.text != "" || root.playing || root.busy);
+                            clicked => { if (root.playing || root.busy) { root.stop(); } else { root.speak(); } }
+                        }
+                        BigButton {
+                            width: 120px;
+                            text: "💾 Save";
+                            base: #37474f;
+                            enabled: root.has-audio && !root.busy;
+                            clicked => { root.save(); }
+                        }
+                    }
+                }
+            }
+
+            if root.progress >= 0 : Rectangle {
+                height: 8px; border-radius: 4px; background: #dfe7e9;
+                Rectangle { x: 0; width: parent.width * clamp(root.progress, 0, 1); height: parent.height; border-radius: 4px; background: Theme.accent; }
+            }
+            Text { text: root.status; wrap: word-wrap; color: Theme.ink; }
+            if root.detail != "" : Text { text: root.detail; wrap: word-wrap; color: Theme.muted; font-size: 12px; }
+
+            Card {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    Text { text: "Settings"; font-weight: 700; color: Theme.ink; }
+                    HorizontalLayout {
+                        Text { text: "Kam RAM mode (ek time pe ek language model)"; wrap: word-wrap; vertical-alignment: center; color: Theme.ink; }
+                        Switch { checked <=> root.low-ram; toggled => { root.low-ram-changed(self.checked); } }
+                    }
+                    Text { text: "Nayi awaaz record karo: shant kamra, phone munh se ek haath door, aaram se saaf bolo. Record dabake ye padho:"; wrap: word-wrap; color: Theme.muted; font-size: 13px; }
+                    Rectangle {
+                        background: #eef6f5; border-radius: 8px;
+                        VerticalLayout { padding: 10px;
+                            Text { text: "नमस्ते, मेरा नाम अभय है। आज मैं आपको एक बहुत मज़ेदार चीज़ के बारे में बताने वाला हूँ, तो चलिए शुरू करते हैं।"; wrap: word-wrap; color: Theme.ink; font-size: 15px; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        LineEdit { text <=> root.new-voice-name; placeholder-text: "Naam, e.g. Abhay2"; }
+                        Button {
+                            text: root.recording ? "🎙 Recording..." : "🎙 Record (10s)";
+                            enabled: !root.recording && !root.busy && root.models-ready;
+                            clicked => { root.record-voice(); }
+                        }
+                    }
+                }
+            }
+            Text {
+                text: "Models: Kyutai Pocket TTS (English) · Saryps Labs Pocket TTS Hindi — CC BY 4.0";
+                wrap: word-wrap; color: Theme.muted; font-size: 11px;
+            }
+        }
+    }
+}
