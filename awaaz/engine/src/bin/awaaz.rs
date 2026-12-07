@@ -1,5 +1,6 @@
 //! Desktop test CLI for the Awaaz engine.
-//!   awaaz --models DIR --voices DIR add-voice NAME ref.wav
+//!   awaaz --models DIR --voices DIR add-voice NAME ref.wav [--slot english|hindi|hinglish] [--clean]
+//!   awaaz denoise in.wav out.wav   (noise suppression + level, as used for recordings)
 //!   awaaz --models DIR --voices DIR say NAME "text" out.wav [--threads N] [--fast] [--temp T]
 //!   awaaz route "text"          (show how text is split / transliterated)
 
@@ -19,17 +20,29 @@ fn main() -> Result<()> {
     let voices = PathBuf::from(take("--voices").unwrap_or_else(|| "voices".into()));
     let threads: usize = take("--threads").map(|t| t.parse().unwrap()).unwrap_or(4);
     let temp: Option<f32> = take("--temp").map(|t| t.parse().unwrap());
-    let fast = if let Some(i) = args.iter().position(|a| a == "--fast") { args.remove(i); true } else { false };
+    let slot: Option<String> = take("--slot");
+    let mut flag = |f: &str| if let Some(i) = args.iter().position(|a| a == f) { args.remove(i); true } else { false };
+    let fast = flag("--fast");
+    let clean = flag("--clean");
     text::load_dictionary(&models.join("text").join("cmudict.txt"));
 
     match args.first().map(String::as_str) {
         Some("route") => {
-            for s in text::route(&args[1..].join(" ")) { println!("[{:?}] {}", s.lang, s.text); }
+            for s in text::route(&args[1..].join(" ")) { println!("[{:?}/{:?}] {}", s.lang, s.kind, s.text); }
         }
         Some("add-voice") if args.len() == 3 => {
             let mut e = Engine::new(&models, &voices, threads);
-            e.add_voice(&args[1], &PathBuf::from(&args[2]))?;
-            println!("voice '{}' saved", args[1]);
+            let kind = match slot.as_deref() {
+                None => None,
+                Some(s) => Some(text::Kind::from_slot(s).ok_or_else(|| anyhow::anyhow!("--slot must be english, hindi or hinglish"))?),
+            };
+            e.add_voice_for(&args[1], &PathBuf::from(&args[2]), kind, clean)?;
+            println!("voice '{}' saved ({}{})", args[1], slot.as_deref().unwrap_or("all kinds"), if clean { ", noise-cleaned" } else { "" });
+        }
+        Some("denoise") if args.len() == 3 => {
+            let pcm = awaaz::wav::read_mono_24k(&PathBuf::from(&args[1]))?;
+            awaaz::wav::write_pcm16(&PathBuf::from(&args[2]), &awaaz::wav::denoise(&pcm))?;
+            println!("cleaned -> {}", args[2]);
         }
         Some("say") if args.len() == 4 => {
             let t0 = Instant::now();
@@ -49,7 +62,7 @@ fn main() -> Result<()> {
             println!("audio {dur:.1}s  total {took:.1}s (incl. model load)  first audio {:.2}s  RTF {:.2}x",
                      first.unwrap_or(0.0), took / dur.max(0.01));
         }
-        _ => bail!("usage: awaaz [--models DIR] [--voices DIR] (add-voice NAME WAV | say NAME TEXT OUT.wav | route TEXT)"),
+        _ => bail!("usage: awaaz [--models DIR] [--voices DIR] (add-voice NAME WAV [--slot S] [--clean] | say NAME TEXT OUT.wav | denoise IN OUT | route TEXT)"),
     }
     Ok(())
 }

@@ -403,6 +403,9 @@ impl PocketModel {
         Ok(())
     }
 
+    /// Run the voice pass now (cached), so the next synth starts straight at the text.
+    pub fn prime(&mut self, voice: &Voice) -> Result<()> { self.load_voice_state(voice) }
+
     /// Free the big caches (e.g. when the app goes idle).
     pub fn release_state(&mut self) { self.kv = None; }
 

@@ -1,7 +1,7 @@
 //! Awaaz app: Slint UI + on-device engine. Same code for Windows/Linux desktop and Android.
 
 use anyhow::{anyhow, bail, Context, Result};
-use awaaz::{Engine, MemoryMode};
+use awaaz::{text::Kind, Engine, MemoryMode};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,11 +28,30 @@ enum Cmd {
     Speak { text: String, voice: String },
     Save,
     Download,
-    Record { name: String },
+    Record { name: String, kind: Kind, clean: bool },
     LowRam(bool),
+    /// Load the model + voice ahead of time so the first "Bolo" starts at once.
+    Warm { voice: String },
+    SlotInfo { name: String },
 }
 
-struct Paths { models: PathBuf, voices: PathBuf, output: PathBuf }
+struct Paths { models: PathBuf, voices: PathBuf, output: PathBuf, data: PathBuf }
+
+/// Seconds of speech recorded for a new voice (the models use up to ~12 s).
+const RECORD_SECS: f32 = 12.0;
+
+/// The kind of text spoken last (remembered so the right model is warmed at start-up).
+fn last_kind(data: &Path) -> Kind {
+    std::fs::read_to_string(data.join("last_kind")).ok().and_then(|s| Kind::from_slot(s.trim())).unwrap_or(Kind::Hinglish)
+}
+
+fn slot_info(engine: &Engine, name: &str) -> String {
+    if name.is_empty() || !engine.voices().iter().any(|v| v == name) { return String::new(); }
+    let parts: Vec<String> = engine.slots(name).iter()
+        .map(|(k, have)| format!("{} {}", match k { Kind::English => "English", Kind::Hindi => "हिंदी", Kind::Hinglish => "Hinglish" }, if *have { "✓" } else { "–" }))
+        .collect();
+    format!("'{name}' ke recordings: {}", parts.join(" · "))
+}
 
 fn install_builtin(voices: &Path) {
     let _ = std::fs::create_dir_all(voices);
@@ -44,7 +63,7 @@ fn install_builtin(voices: &Path) {
 
 /// Run the app. `data_dir` is private app storage; `output_dir` is where saved WAVs go.
 pub fn run(data_dir: PathBuf, output_dir: PathBuf) -> Result<()> {
-    let paths = Paths { models: data_dir.join("models"), voices: data_dir.join("voices"), output: output_dir };
+    let paths = Paths { models: data_dir.join("models"), voices: data_dir.join("voices"), output: output_dir, data: data_dir.clone() };
     install_builtin(&paths.voices);
     awaaz::text::load_dictionary_static(DICT);
 
@@ -107,10 +126,20 @@ pub fn run(data_dir: PathBuf, output_dir: PathBuf) -> Result<()> {
                 ui.set_status("Mic permission do, phir dobara Record dabao.".into());
                 return;
             }
-            let _ = tx.send(Cmd::Record { name });
+            let kind = Kind::ALL[ui.get_rec_kind().clamp(0, 2) as usize];
+            let _ = tx.send(Cmd::Record { name, kind, clean: ui.get_noise_clean() });
         });
     }
-    ui.on_voice_changed(|_| {});
+    {
+        let tx = tx.clone();
+        ui.on_new_name_edited(move |t| {
+            let name: String = t.chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
+            let _ = tx.send(Cmd::SlotInfo { name });
+        });
+    }
+    { let tx = tx.clone(); let vn = voice_name.clone(); ui.on_voice_changed(move |_| { let _ = tx.send(Cmd::Warm { voice: vn() }); }); }
+    // warm the engine right away (model + voice), so the first "Bolo" has no load wait
+    if ready { let _ = tx.send(Cmd::Warm { voice: voice_name() }); }
     // smoke test hook: AWAAZ_AUTOSPEAK="text" speaks once at start-up (used by CI / local checks)
     if let Ok(t) = std::env::var("AWAAZ_AUTOSPEAK") {
         ui.set_text(t.into());
@@ -155,10 +184,27 @@ fn worker(rx: mpsc::Receiver<Cmd>, weak: slint::Weak<AppWindow>, cancel: Arc<Ato
                 set_ui(&weak, |ui| { ui.set_busy(false); ui.set_progress(-1.0); });
                 res?;
                 set_ui(&weak, |ui| { ui.set_models_ready(true); ui.set_status("Ready! Text likho aur Bolo dabao.".into()); });
+                let _ = engine.warm("Abhay", last_kind(&paths.data));
+                Ok(())
+            }
+            Cmd::Warm { voice } => {
+                // best effort: a failure here just means the first Bolo loads as before
+                let t = Instant::now();
+                if engine.warm(&voice, last_kind(&paths.data)).is_ok() {
+                    eprintln!("warm: {voice} ready in {:.1}s", t.elapsed().as_secs_f32());
+                }
+                Ok(())
+            }
+            Cmd::SlotInfo { name } => {
+                let info = slot_info(&engine, &name);
+                set_ui(&weak, move |ui| ui.set_slot_info(info.into()));
                 Ok(())
             }
             Cmd::Speak { text, voice } => {
                 if text.trim().is_empty() { return Ok(()); }
+                if let Some(seg) = awaaz::text::route(&text).last() {
+                    let _ = std::fs::write(paths.data.join("last_kind"), seg.kind.slot());
+                }
                 set_ui(&weak, |ui| { ui.set_busy(true); ui.set_has_audio(false); ui.set_detail("".into()); });
                 status(&weak, "Awaaz ban rahi hai...");
                 last.clear();
@@ -212,34 +258,56 @@ error: {:?}
                 status(&weak, format!("Save ho gaya: {}", p.display()));
                 Ok(())
             }
-            Cmd::Record { name } => {
+            Cmd::Record { name, kind, clean } => {
                 // the encoder is only needed for new voices: fetch it now if missing
                 if !download::encoder_ready(&paths.models) {
                     status(&weak, "Nayi awaaz ke liye encoder download ho raha hai (~75 MB)...");
                     download::download_models(&paths.models, true, &mut |_, _| {})?;
                 }
-                set_ui(&weak, |ui| ui.set_recording(true));
-                status(&weak, "Recording... 10 second bolte raho.");
-                let rec = audio::record(10.0);
+                set_ui(&weak, |ui| { ui.set_recording(true); ui.set_rec_progress(0.0); });
+                status(&weak, format!("Recording... {} second tak screen wala sentence padhte raho.", RECORD_SECS as u32));
+                // progress bar while the mic runs
+                let done = Arc::new(AtomicBool::new(false));
+                {
+                    let (w, done) = (weak.clone(), done.clone());
+                    std::thread::spawn(move || {
+                        let t = Instant::now();
+                        while !done.load(Ordering::SeqCst) {
+                            let p = t.elapsed().as_secs_f32() / RECORD_SECS;
+                            set_ui(&w, move |ui| ui.set_rec_progress(p));
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                    });
+                }
+                let rec = audio::record(RECORD_SECS);
+                done.store(true, Ordering::SeqCst);
                 set_ui(&weak, |ui| ui.set_recording(false));
                 let (pcm, sr) = rec?;
                 let pcm24 = awaaz::wav::resample(&pcm, sr, 24_000);
                 let peak = pcm24.iter().fold(0f32, |m, v| m.max(v.abs()));
                 if peak < 0.02 { bail!("mic se awaaz nahi aayi, dobara try karo"); }
-                let gain = 0.7 / peak;
-                let pcm24: Vec<f32> = pcm24.iter().map(|v| v * gain).collect();
+                if clean { status(&weak, "Noise hata rahe hain..."); }
+                let pcm24: Vec<f32> = pcm24.iter().map(|v| v * (0.7 / peak)).collect();
                 let tmp = paths.voices.join(".recording.wav");
                 awaaz::wav::write_pcm16(&tmp, &pcm24)?;
-                let added = engine.add_voice(&name, &tmp);
+                let added = engine.add_voice_for(&name, &tmp, Some(kind), clean);
                 let _ = std::fs::remove_file(&tmp);
                 added?;
+                status(&weak, "Awaaz taiyaar ho rahi hai...");
+                let _ = engine.warm(&name, kind); // encode now, so the next Bolo is instant
                 let list = engine.voices();
                 let idx = list.iter().position(|v| *v == name).unwrap_or(0) as i32;
+                let info = slot_info(&engine, &name);
+                let missing: Vec<&str> = engine.slots(&name).iter().filter(|(_, h)| !h)
+                    .map(|(k, _)| match k { Kind::English => "English", Kind::Hindi => "हिंदी", Kind::Hinglish => "Hinglish" }).collect();
                 set_ui(&weak, move |ui| {
                     let m: Vec<slint::SharedString> = list.iter().map(|v| v.into()).collect();
                     ui.set_voices(slint::ModelRc::new(slint::VecModel::from(m)));
                     ui.set_voice_index(idx);
-                    ui.set_status(format!("Nayi awaaz '{}' save ho gayi. Ab Bolo dabao.", ui.get_new_voice_name()).into());
+                    ui.set_slot_info(info.into());
+                    let next = if missing.is_empty() { "Ab Bolo dabao.".to_string() }
+                               else { format!("Behtar result ke liye {} bhi record karo.", missing.join(", ")) };
+                    ui.set_status(format!("'{}' ki recording save ho gayi. {next}", ui.get_new_voice_name()).into());
                 });
                 Ok(())
             }

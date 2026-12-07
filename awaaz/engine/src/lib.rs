@@ -10,7 +10,7 @@ use anyhow::{bail, Result};
 use pocket::{Options, PocketModel, Voice};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use text::Lang;
+use text::{Kind, Lang};
 
 static ENV: OnceLock<ort::environment::Environment> = OnceLock::new();
 
@@ -71,7 +71,6 @@ impl Engine {
 
     pub fn unload(&mut self) { self.en = None; self.hi = None; }
 
-    fn voice_path(&self, name: &str, l: Lang) -> PathBuf { self.voices_dir.join(format!("{name}.{}.voice", l.dir())) }
 
     pub fn voices(&self) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(&self.voices_dir).into_iter().flatten().flatten()
@@ -83,31 +82,73 @@ impl Engine {
         v
     }
 
-    /// Save a reference recording as voice `name` (the WAV is kept; per-language encodings are cached lazily).
-    pub fn add_voice(&mut self, name: &str, wav_path: &Path) -> Result<()> {
+    /// Save a reference recording for voice `name`.
+    /// `slot` = which kind of text it is for (None = shared by all kinds). With `clean`, the
+    /// recording is noise-suppressed and level-normalised first (recommended for mic input).
+    pub fn add_voice_for(&mut self, name: &str, wav_path: &Path, slot: Option<Kind>, clean: bool) -> Result<()> {
         std::fs::create_dir_all(&self.voices_dir)?;
-        let pcm = wav::trim_silence(&wav::read_mono_24k(wav_path)?);
-        if pcm.len() < pocket::SAMPLE_RATE as usize * 2 { bail!("recording is too short (need 3-10 seconds of speech)"); }
-        wav::write_pcm16(&self.voices_dir.join(format!("{name}.wav")), &pcm)?;
-        for l in [Lang::En, Lang::Hi] {
-            let _ = std::fs::remove_file(self.voice_path(name, l));
-            let _ = std::fs::remove_file(self.voices_dir.join(format!("{name}.{}.wav", l.dir())));
-        }
+        let raw = wav::read_mono_24k(wav_path)?;
+        let pcm = wav::trim_silence(&if clean { wav::denoise(&raw) } else { raw });
+        if pcm.len() < pocket::SAMPLE_RATE as usize * 3 { bail!("recording is too short (need 3-12 seconds of speech)"); }
+        let file = match slot { Some(k) => format!("{name}.{}.wav", k.slot()), None => format!("{name}.wav") };
+        wav::write_pcm16(&self.voices_dir.join(file), &pcm)?;
+        // drop cached encodings that this recording replaces (they are rebuilt on next use)
+        let stale: &[&str] = match slot {
+            Some(Kind::English) => &["english"],
+            Some(Kind::Hindi) => &["hindi"],
+            Some(Kind::Hinglish) => &["hinglish"],
+            None => &["english", "hindi", "hinglish"],
+        };
+        for s in stale { let _ = std::fs::remove_file(self.voices_dir.join(format!("{name}.{s}.voice"))); }
         Ok(())
     }
 
-    fn voice(&mut self, name: &str, l: Lang) -> Result<Voice> {
-        let p = self.voice_path(name, l);
-        if let Ok(v) = Voice::load(&p) { return Ok(v); }
-        // a language-specific reference (name.hindi.wav) wins over the shared one (name.wav)
-        let specific = self.voices_dir.join(format!("{name}.{}.wav", l.dir()));
-        let src = if specific.exists() { specific } else { self.voices_dir.join(format!("{name}.wav")) };
+    /// Back-compat: one shared recording, not cleaned.
+    pub fn add_voice(&mut self, name: &str, wav_path: &Path) -> Result<()> { self.add_voice_for(name, wav_path, None, false) }
+
+    /// Which per-kind recordings voice `name` has (a shared `name.wav` counts for every kind).
+    pub fn slots(&self, name: &str) -> Vec<(Kind, bool)> {
+        let shared = self.voices_dir.join(format!("{name}.wav")).exists();
+        Kind::ALL.iter().map(|&k| (k, shared || self.voices_dir.join(format!("{name}.{}.wav", k.slot())).exists())).collect()
+    }
+
+    /// The reference recording used for `kind`, in order of preference. Hindi and Hinglish
+    /// share the Hindi model, so each can stand in for the other before the shared recording.
+    fn source_for(&self, name: &str, kind: Kind) -> Option<(String, PathBuf)> {
+        let order: &[&str] = match kind {
+            Kind::English => &["english", ""],
+            Kind::Hindi => &["hindi", "hinglish", ""],
+            Kind::Hinglish => &["hinglish", "hindi", ""],
+        };
+        order.iter().find_map(|s| {
+            let p = if s.is_empty() { self.voices_dir.join(format!("{name}.wav")) } else { self.voices_dir.join(format!("{name}.{s}.wav")) };
+            // encodings are per model: a shared recording is cached under the model's own name
+            let key = if s.is_empty() { kind.lang().dir().to_string() } else { s.to_string() };
+            p.exists().then_some((key, p))
+        })
+    }
+
+    fn voice(&mut self, name: &str, kind: Kind) -> Result<Voice> {
+        let l = kind.lang();
+        let Some((key, src)) = self.source_for(name, kind) else {
+            // no recording at all: a built-in voice that only ships encodings
+            return Voice::load(&self.voices_dir.join(format!("{name}.{}.voice", l.dir())));
+        };
+        let cache = self.voices_dir.join(format!("{name}.{key}.voice"));
+        if let Ok(v) = Voice::load(&cache) { return Ok(v); }
         let pcm = wav::read_mono_24k(&src)?;
-        // 3-10 s works best; long prompts only add memory and time
-        let pcm = &pcm[..pcm.len().min(10 * pocket::SAMPLE_RATE as usize)];
+        // 3-12 s works best; long prompts only add memory and time
+        let pcm = &pcm[..pcm.len().min(12 * pocket::SAMPLE_RATE as usize)];
         let v = self.model(l)?.encode_voice(pcm)?;
-        v.save(&p)?;
+        v.save(&cache)?;
         Ok(v)
+    }
+
+    /// Load the model for `kind` and prime it with the voice, so the first "speak" starts at once.
+    pub fn warm(&mut self, name: &str, kind: Kind) -> Result<()> {
+        let l = if self.has_lang(kind.lang()) { kind.lang() } else { return Ok(()) };
+        let v = self.voice(name, kind)?;
+        self.model(l)?.prime(&v)
     }
 
     /// Speak `text` with voice `name`. PCM (24 kHz mono f32) is streamed to `sink`; return false to stop.
@@ -117,7 +158,8 @@ impl Engine {
         for seg in segments {
             if stop { break; }
             let l = if self.has_lang(seg.lang) { seg.lang } else if seg.lang == Lang::Hi { Lang::En } else { Lang::Hi };
-            let voice = self.voice(name, l)?;
+            let kind = if l == seg.lang { seg.kind } else if l == Lang::En { Kind::English } else { Kind::Hindi };
+            let voice = self.voice(name, kind)?;
             let temperature = self.temperature.unwrap_or(match l { Lang::En => 0.3, Lang::Hi => 0.5 });
             let m = self.model(l)?;
             let seed = std::env::var("AWAAZ_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(0);

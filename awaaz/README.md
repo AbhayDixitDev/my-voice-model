@@ -54,9 +54,33 @@ cd app && cargo apk build --release --lib
 
 CI (`.github/workflows/awaaz.yml`) builds both on every push to `awaaz/`. A tag `awaaz-vX.Y.Z` publishes a release.
 
-## Better Hindi: record a clean voice
+## Make the voice match better: one recording per kind of text
 
-The built-in voice comes from an old dictation clip, so its Hindi is less clear than it could be.
-With the model's own clean sample voices, the same Hindi sentences came out almost word-perfect.
-In the app, open **Settings → Nayi awaaz**, type a name, press **Record**, and read the sentence shown.
-Use a quiet room and hold the phone about an arm's length away.
+The built-in voice comes from old dictation clips, so it doesn't match the real voice as closely as a clean recording does.
+In the app, open **Nayi awaaz / awaaz behtar karo**:
+
+1. Type a name, for example `Abhay2`.
+2. Pick **English**, **हिंदी** or **Hinglish**, and press **Record (12s)**. Read the sentence shown; **↻ Doosra sentence** gives another one.
+3. Do it once for each of the three kinds. The line under the name shows which kinds that voice already has.
+
+Each sentence then uses the recording for its own kind: English text uses the English recording, Hindi text the Hindi one, and Roman Hinglish the Hinglish one.
+If one is missing, Hinglish and Hindi stand in for each other, then the shared recording is used.
+
+**Noise cancel** is on by default. It runs RNNoise (`nnnoiseless`, pure Rust, on the device) plus an 80 Hz high-pass and level normalisation before the voice is encoded.
+A noisy reference makes the clone copy the room and the mic hiss, not just the voice.
+
+Use a quiet room, hold the phone about an arm's length away, and speak normally.
+
+CLI equivalent: `awaaz add-voice Abhay2 rec.wav --slot hinglish --clean`. To test only the noise canceller: `awaaz denoise in.wav out.wav`.
+
+## Speed
+
+On start, and whenever you switch voice, the app loads the model and runs the voice pass in the background.
+The first **Bolo** then starts speaking right away: first audio in about 0.2 s on the test laptop, compared with several seconds before.
+It warms the model for the kind of text you used last.
+
+## Voice lab (desktop, for development)
+
+`tools/eval_voice.py` measures speed and how close the generated voice is to the real one: the ECAPA speaker-embedding cosine against the centroid of the real recordings.
+`search` tries windows from the real recordings, raw and noise-cleaned, and keeps the best reference per kind.
+`tools/make_icons.py` renders the logo into every icon size.

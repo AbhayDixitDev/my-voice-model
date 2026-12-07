@@ -32,6 +32,7 @@ component BigButton inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "Awaaz — meri awaaz";
+    icon: @image-url("../assets/icon.png");
     preferred-width: 420px;
     preferred-height: 820px;
     background: Theme.bg;
@@ -52,8 +53,27 @@ export component AppWindow inherits Window {
     in property <string> detail: "";           // speed / memory line
     in-out property <bool> low-ram: true;
     in property <bool> recording: false;
+    in property <float> rec-progress: 0;       // 0..1 while recording
     in-out property <string> new-voice-name: "";
+    in property <string> slot-info: "";        // which kinds the named voice already has
+    in-out property <int> rec-kind: 2;         // 0 English, 1 Hindi, 2 Hinglish
+    in-out property <int> script-n: 0;
+    in-out property <bool> noise-clean: true;
     in property <length> top-inset: 0px;       // status bar on Android
+
+    // reading scripts, 3 per kind (about 10-12 s each, natural sentences)
+    property <[string]> kinds: ["English", "हिंदी", "Hinglish"];
+    property <[string]> scripts: [
+        "Hello, my name is Abhay. Today I am going to tell you about something really interesting, so let's get started right away.",
+        "Every morning I make a cup of tea, check my messages, and plan the most important work for the day.",
+        "Technology is changing quickly, but the best ideas are still the simple ones that solve real problems for people.",
+        "नमस्ते, मेरा नाम अभय है। आज मैं आपको एक बहुत मज़ेदार चीज़ के बारे में बताने वाला हूँ, तो चलिए शुरू करते हैं।",
+        "हर सुबह मैं चाय पीता हूँ, अपने संदेश देखता हूँ, और दिन के सबसे ज़रूरी काम की योजना बनाता हूँ।",
+        "अगर आप रोज़ थोड़ा-थोड़ा सीखते रहें, तो एक दिन आप बड़ी से बड़ी मुश्किल भी आसानी से हल कर लेंगे।",
+        "Hello doston, main Abhay hoon. Aaj hum ek bahut interesting topic samjhenge, toh chaliye bina time waste kiye shuru karte hain.",
+        "Mujhe coding karna bahut pasand hai, kyunki jab koi naya feature finally kaam karta hai, toh ek alag hi khushi milti hai.",
+        "Agar aapko ye video helpful laga ho, toh like zaroor karna aur apne friends ke saath share karna mat bhoolna.",
+    ];
 
     callback speak();
     callback stop();
@@ -62,6 +82,7 @@ export component AppWindow inherits Window {
     callback record-voice();
     callback low-ram-changed(bool);
     callback voice-changed(int);
+    callback new-name-edited(string);
 
     ScrollView {
         VerticalLayout {
@@ -70,10 +91,15 @@ export component AppWindow inherits Window {
             spacing: 14px;
 
             // header
-            VerticalLayout {
-                spacing: 2px;
-                Text { text: "Awaaz"; font-size: 28px; font-weight: 800; color: Theme.accent-dark; }
-                Text { text: "Meri awaaz mein bolo · English · हिंदी · Hinglish"; color: Theme.muted; font-size: 13px; }
+            HorizontalLayout {
+                spacing: 12px;
+                Image { source: @image-url("../assets/icon.png"); width: 48px; height: 48px; }
+                VerticalLayout {
+                    spacing: 2px;
+                    alignment: center;
+                    Text { text: "Awaaz"; font-size: 26px; font-weight: 800; color: Theme.accent-dark; }
+                    Text { text: "Meri awaaz mein bolo · English · हिंदी · Hinglish"; color: Theme.muted; font-size: 13px; }
+                }
             }
 
             if !root.models-ready : Card {
@@ -144,21 +170,62 @@ export component AppWindow inherits Window {
                         Text { text: "Kam RAM mode (ek time pe ek language model)"; wrap: word-wrap; vertical-alignment: center; color: Theme.ink; }
                         Switch { checked <=> root.low-ram; toggled => { root.low-ram-changed(self.checked); } }
                     }
-                    Text { text: "Nayi awaaz record karo: shant kamra, phone munh se ek haath door, aaram se saaf bolo. Record dabake ye padho:"; wrap: word-wrap; color: Theme.muted; font-size: 13px; }
+                }
+            }
+
+            // new voice: one recording per kind of text gives the closest match for each
+            Card {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    Text { text: "Nayi awaaz / awaaz behtar karo"; font-weight: 700; color: Theme.ink; }
+                    Text {
+                        text: "Har type (English, हिंदी, Hinglish) ke liye alag recording karo, tab har type mein awaaz zyada asli lagegi. Shant kamra, phone munh se ek haath door, normal tarah se bolo.";
+                        wrap: word-wrap; color: Theme.muted; font-size: 13px;
+                    }
+                    LineEdit {
+                        text <=> root.new-voice-name;
+                        placeholder-text: "Awaaz ka naam, e.g. Abhay2";
+                        edited(t) => { root.new-name-edited(t); }
+                    }
+                    if root.slot-info != "" : Text { text: root.slot-info; color: Theme.accent-dark; font-size: 13px; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for k[i] in root.kinds : Rectangle {
+                            height: 38px;
+                            border-radius: 8px;
+                            background: i == root.rec-kind ? Theme.accent : #e6eeef;
+                            Text { text: k; color: i == root.rec-kind ? white : Theme.ink; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.rec-kind = i; root.script-n = 0; } }
+                        }
+                    }
                     Rectangle {
                         background: #eef6f5; border-radius: 8px;
-                        VerticalLayout { padding: 10px;
-                            Text { text: "नमस्ते, मेरा नाम अभय है। आज मैं आपको एक बहुत मज़ेदार चीज़ के बारे में बताने वाला हूँ, तो चलिए शुरू करते हैं।"; wrap: word-wrap; color: Theme.ink; font-size: 15px; }
+                        VerticalLayout { padding: 10px; spacing: 6px;
+                            Text { text: "Record dabake ye padho:"; color: Theme.muted; font-size: 12px; }
+                            Text { text: root.scripts[root.rec-kind * 3 + root.script-n]; wrap: word-wrap; color: Theme.ink; font-size: 16px; }
+                            HorizontalLayout {
+                                alignment: end;
+                                Text {
+                                    text: "↻ Doosra sentence"; color: Theme.accent-dark; font-size: 13px; font-weight: 600;
+                                    TouchArea { clicked => { root.script-n = Math.mod(root.script-n + 1, 3); } }
+                                }
+                            }
                         }
                     }
                     HorizontalLayout {
-                        spacing: 8px;
-                        LineEdit { text <=> root.new-voice-name; placeholder-text: "Naam, e.g. Abhay2"; }
-                        Button {
-                            text: root.recording ? "Recording..." : "Record (10s)";
-                            enabled: !root.recording && !root.busy && root.models-ready;
-                            clicked => { root.record-voice(); }
-                        }
+                        Text { text: "Noise cancel (background shor hatao)"; wrap: word-wrap; vertical-alignment: center; color: Theme.ink; }
+                        Switch { checked <=> root.noise-clean; }
+                    }
+                    if root.recording : Rectangle {
+                        height: 8px; border-radius: 4px; background: #dfe7e9;
+                        Rectangle { x: 0; width: parent.width * clamp(root.rec-progress, 0, 1); height: parent.height; border-radius: 4px; background: Theme.danger; }
+                    }
+                    BigButton {
+                        text: root.recording ? "● Recording... bolte raho" : "●  Record (12s) · " + root.kinds[root.rec-kind];
+                        base: root.recording ? Theme.danger : Theme.accent;
+                        enabled: !root.recording && !root.busy && root.models-ready;
+                        clicked => { root.record-voice(); }
                     }
                 }
             }

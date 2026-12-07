@@ -18,8 +18,21 @@ impl Lang {
     pub fn dir(self) -> &'static str { match self { Lang::En => "english", Lang::Hi => "hindi" } }
 }
 
+/// What kind of text a sentence is. Decides the voice reference: a voice can have a separate
+/// recording for each kind (`name.english.wav`, `name.hindi.wav`, `name.hinglish.wav`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Kind { English, Hindi, Hinglish }
+
+impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::English, Kind::Hindi, Kind::Hinglish];
+    pub fn slot(self) -> &'static str { match self { Kind::English => "english", Kind::Hindi => "hindi", Kind::Hinglish => "hinglish" } }
+    /// The model that speaks this kind of text.
+    pub fn lang(self) -> Lang { match self { Kind::English => Lang::En, _ => Lang::Hi } }
+    pub fn from_slot(s: &str) -> Option<Kind> { Kind::ALL.into_iter().find(|k| k.slot() == s) }
+}
+
 #[derive(Clone, Debug, PartialEq)]
-pub struct Segment { pub lang: Lang, pub text: String }
+pub struct Segment { pub lang: Lang, pub kind: Kind, pub text: String }
 
 // ------------------------------------------------------------------ pronouncing dictionary
 
@@ -298,11 +311,11 @@ pub fn to_devanagari(sentence: &str) -> String {
 pub fn route(text: &str) -> Vec<Segment> {
     let mut segs: Vec<Segment> = Vec::new();
     for s in sentences(text) {
-        let deva = s.chars().any(is_deva);
-        let (lang, t) = if deva || is_hinglish(&s) { (Lang::Hi, to_devanagari(&s)) } else { (Lang::En, s.clone()) };
+        let kind = if s.chars().any(is_deva) { Kind::Hindi } else if is_hinglish(&s) { Kind::Hinglish } else { Kind::English };
+        let t = if kind == Kind::English { s.clone() } else { to_devanagari(&s) };
         match segs.last_mut() {
-            Some(last) if last.lang == lang => { last.text.push(' '); last.text.push_str(&t); }
-            _ => segs.push(Segment { lang, text: t }),
+            Some(last) if last.kind == kind => { last.text.push(' '); last.text.push_str(&t); }
+            _ => segs.push(Segment { lang: kind.lang(), kind, text: t }),
         }
     }
     segs
@@ -314,9 +327,10 @@ mod tests {
     #[test]
     fn routing() {
         let r = route("Hello friends, welcome to the channel. Doston aaj hum samjhenge ki variable kya hota hai. नमस्ते दोस्तों।");
-        assert_eq!(r.len(), 2);
-        assert_eq!(r[0].lang, Lang::En);
-        assert_eq!(r[1].lang, Lang::Hi);
+        assert_eq!(r.len(), 3);
+        assert_eq!((r[0].lang, r[0].kind), (Lang::En, Kind::English));
+        assert_eq!((r[1].lang, r[1].kind), (Lang::Hi, Kind::Hinglish));
+        assert_eq!((r[2].lang, r[2].kind), (Lang::Hi, Kind::Hindi));
         assert!(r[1].text.contains("दोस्तों आज हम समझेंगे"));
         assert_eq!(number_to_hindi(2026), "दो हज़ार छब्बीस");
         assert_eq!(roman_hindi_to_deva("samjhenge"), "सम्झेंगे");
