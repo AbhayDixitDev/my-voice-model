@@ -67,13 +67,13 @@ pub fn download_and_install(url: &str, file: &str, progress: &mut dyn FnMut(u64,
                     env.call_method(&cur, "close", "()V", &[])?;
                     return Ok(None);
                 }
-                let mut get = |env: &mut jni::JNIEnv, n: &JObject, sig: &str, m: &str| -> jni::errors::Result<jni::objects::JValueOwned> {
-                    let i = env.call_method(&cur, "getColumnIndex", "(Ljava/lang/String;)I", &[JValue::Object(n)])?.i()?;
-                    env.call_method(&cur, m, sig, &[JValue::Int(i)])
-                };
-                let status = get(env, &col_status, "(I)I", "getInt")?.i()?;
-                let done = get(env, &col_done, "(I)J", "getLong")?.j()?;
-                let total = get(env, &col_total, "(I)J", "getLong")?.j()?;
+                fn col(env: &mut jni::JNIEnv, cur: &JObject, name: &JObject) -> jni::errors::Result<i32> {
+                    env.call_method(cur, "getColumnIndex", "(Ljava/lang/String;)I", &[JValue::Object(name)])?.i()
+                }
+                let (si, di, ti) = (col(env, &cur, &col_status)?, col(env, &cur, &col_done)?, col(env, &cur, &col_total)?);
+                let status = env.call_method(&cur, "getInt", "(I)I", &[JValue::Int(si)])?.i()?;
+                let done = env.call_method(&cur, "getLong", "(I)J", &[JValue::Int(di)])?.j()?;
+                let total = env.call_method(&cur, "getLong", "(I)J", &[JValue::Int(ti)])?.j()?;
                 env.call_method(&cur, "close", "()V", &[])?;
                 Ok(Some((status, done, total)))
             })?;
