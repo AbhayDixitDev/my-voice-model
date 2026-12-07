@@ -56,10 +56,19 @@ export component AppWindow inherits Window {
     in property <float> rec-progress: 0;       // 0..1 while recording
     in-out property <string> new-voice-name: "";
     in property <string> slot-info: "";        // which kinds the named voice already has
+    in property <[string]> rec-targets: ["Abhay", "+ Nayi awaaz"];
+    in-out property <int> rec-target: 0;       // last entry = new voice
+    in property <string> take-info: "";        // takes of the selected kind
     in-out property <int> rec-kind: 2;         // 0 English, 1 Hindi, 2 Hinglish
     in-out property <int> script-n: 0;
-    in-out property <bool> noise-clean: true;
+    in-out property <bool> noise-clean: false;  // measured: hurts similarity on quiet recordings
     in property <length> top-inset: 0px;       // status bar on Android
+    // in-app update
+    in property <string> app-version: "";
+    in property <string> update-version: "";   // non-empty: a newer release is available
+    in property <string> update-notes: "";
+    in property <float> update-progress: -1;   // 0..1 while downloading
+    in property <bool> updating: false;
 
     // reading scripts, 3 per kind (about 10-12 s each, natural sentences)
     property <[string]> kinds: ["English", "हिंदी", "Hinglish"];
@@ -83,6 +92,11 @@ export component AppWindow inherits Window {
     callback low-ram-changed(bool);
     callback voice-changed(int);
     callback new-name-edited(string);
+    callback rec-target-changed();
+    callback prev-take();
+    callback clear-takes();
+    callback check-update();
+    callback install-update();
 
     ScrollView {
         VerticalLayout {
@@ -99,6 +113,26 @@ export component AppWindow inherits Window {
                     alignment: center;
                     Text { text: "Awaaz"; font-size: 26px; font-weight: 800; color: Theme.accent-dark; }
                     Text { text: "Meri awaaz mein bolo · English · हिंदी · Hinglish"; color: Theme.muted; font-size: 13px; }
+                }
+            }
+
+            if root.update-version != "" : Card {
+                background: #e7f6f3;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    Text { text: "Naya version " + root.update-version + " aaya hai"; font-size: 17px; font-weight: 700; color: Theme.accent-dark; }
+                    Text { text: "Abhi: " + root.app-version + ". Update karne par aapki awaaz aur models waise hi rahenge."; wrap: word-wrap; color: Theme.muted; font-size: 13px; }
+                    if root.update-notes != "" : Text { text: root.update-notes; wrap: word-wrap; color: Theme.ink; font-size: 13px; }
+                    if root.update-progress >= 0 : Rectangle {
+                        height: 8px; border-radius: 4px; background: #cfe3e0;
+                        Rectangle { x: 0; width: parent.width * clamp(root.update-progress, 0, 1); height: parent.height; border-radius: 4px; background: Theme.accent; }
+                    }
+                    BigButton {
+                        text: root.updating ? "Download ho raha hai..." : "⬇  Update karo";
+                        enabled: !root.updating;
+                        clicked => { root.install-update(); }
+                    }
                 }
             }
 
@@ -170,6 +204,11 @@ export component AppWindow inherits Window {
                         Text { text: "Kam RAM mode (ek time pe ek language model)"; wrap: word-wrap; vertical-alignment: center; color: Theme.ink; }
                         Switch { checked <=> root.low-ram; toggled => { root.low-ram-changed(self.checked); } }
                     }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "Version " + root.app-version; vertical-alignment: center; color: Theme.muted; }
+                        Button { text: root.updating ? "..." : "Update check karo"; enabled: !root.updating; clicked => { root.check-update(); } }
+                    }
                 }
             }
 
@@ -178,14 +217,23 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     padding: 12px;
                     spacing: 10px;
-                    Text { text: "Nayi awaaz / awaaz behtar karo"; font-weight: 700; color: Theme.ink; }
+                    Text { text: "Awaaz train karo"; font-weight: 700; color: Theme.ink; }
                     Text {
-                        text: "Har type (English, हिंदी, Hinglish) ke liye alag recording karo, tab har type mein awaaz zyada asli lagegi. Shant kamra, phone munh se ek haath door, normal tarah se bolo.";
+                        text: "Awaaz chuno, type chuno (English, हिंदी, Hinglish), aur sentence padh kar record karo. Har type ke liye jitni baar chaho record karo; sabse naya take use hota hai, '↺ Pichla take' se purana wapas la sakte ho.";
                         wrap: word-wrap; color: Theme.muted; font-size: 13px;
                     }
-                    LineEdit {
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "Kis awaaz mein:"; vertical-alignment: center; color: Theme.ink; font-weight: 600; }
+                        ComboBox {
+                            model: root.rec-targets;
+                            current-index <=> root.rec-target;
+                            selected => { root.rec-target-changed(); }
+                        }
+                    }
+                    if root.rec-target == root.rec-targets.length - 1 : LineEdit {
                         text <=> root.new-voice-name;
-                        placeholder-text: "Awaaz ka naam, e.g. Abhay2";
+                        placeholder-text: "Nayi awaaz ka naam, e.g. Abhay2";
                         edited(t) => { root.new-name-edited(t); }
                     }
                     if root.slot-info != "" : Text { text: root.slot-info; color: Theme.accent-dark; font-size: 13px; wrap: word-wrap; }
@@ -196,8 +244,14 @@ export component AppWindow inherits Window {
                             border-radius: 8px;
                             background: i == root.rec-kind ? Theme.accent : #e6eeef;
                             Text { text: k; color: i == root.rec-kind ? white : Theme.ink; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { clicked => { root.rec-kind = i; root.script-n = 0; } }
+                            TouchArea { clicked => { root.rec-kind = i; root.script-n = 0; root.rec-target-changed(); } }
                         }
+                    }
+                    if root.take-info != "" : HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: root.take-info; vertical-alignment: center; color: Theme.ink; font-size: 13px; wrap: word-wrap; }
+                        Button { text: "↺ Pichla take"; enabled: !root.recording && !root.busy; clicked => { root.prev-take(); } }
+                        Button { text: "Reset"; enabled: !root.recording && !root.busy; clicked => { root.clear-takes(); } }
                     }
                     Rectangle {
                         background: #eef6f5; border-radius: 8px;
@@ -214,7 +268,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     HorizontalLayout {
-                        Text { text: "Noise cancel (background shor hatao)"; wrap: word-wrap; vertical-alignment: center; color: Theme.ink; }
+                        Text { text: "Noise cancel (sirf shor wali jagah par ON karo)"; wrap: word-wrap; vertical-alignment: center; color: Theme.ink; }
                         Switch { checked <=> root.noise-clean; }
                     }
                     if root.recording : Rectangle {

@@ -39,6 +39,25 @@ fn main() -> Result<()> {
             e.add_voice_for(&args[1], &PathBuf::from(&args[2]), kind, clean)?;
             println!("voice '{}' saved ({}{})", args[1], slot.as_deref().unwrap_or("all kinds"), if clean { ", noise-cleaned" } else { "" });
         }
+        Some("add-take") if args.len() == 3 => {
+            let kind = slot.as_deref().and_then(text::Kind::from_slot).ok_or_else(|| anyhow::anyhow!("add-take needs --slot english|hindi|hinglish"))?;
+            let mut e = Engine::new(&models, &voices, threads);
+            e.add_take(&args[1], &PathBuf::from(&args[2]), kind, clean)?;
+            let (n, pos) = e.take_status(&args[1], kind);
+            println!("take added: '{}' {} now has {n} take(s), using #{pos}", args[1], kind.slot());
+        }
+        Some("prev-take") if args.len() == 2 => {
+            let kind = slot.as_deref().and_then(text::Kind::from_slot).ok_or_else(|| anyhow::anyhow!("prev-take needs --slot"))?;
+            let mut e = Engine::new(&models, &voices, threads);
+            let (n, pos) = e.use_previous_take(&args[1], kind)?;
+            println!("'{}' {}: using take #{pos} of {n}", args[1], kind.slot());
+        }
+        Some("clear-takes") if args.len() == 2 => {
+            let kind = slot.as_deref().and_then(text::Kind::from_slot).ok_or_else(|| anyhow::anyhow!("clear-takes needs --slot"))?;
+            let mut e = Engine::new(&models, &voices, threads);
+            e.clear_takes(&args[1], kind)?;
+            println!("'{}' {}: takes cleared", args[1], kind.slot());
+        }
         Some("denoise") if args.len() == 3 => {
             let pcm = awaaz::wav::read_mono_24k(&PathBuf::from(&args[1]))?;
             awaaz::wav::write_pcm16(&PathBuf::from(&args[2]), &awaaz::wav::denoise(&pcm))?;

@@ -54,24 +54,39 @@ cd app && cargo apk build --release --lib
 
 CI (`.github/workflows/awaaz.yml`) builds both on every push to `awaaz/`. A tag `awaaz-vX.Y.Z` publishes a release.
 
-## Make the voice match better: one recording per kind of text
+## Train a voice: English, हिंदी and Hinglish
 
 The built-in voice comes from old dictation clips, so it doesn't match the real voice as closely as a clean recording does.
-In the app, open **Nayi awaaz / awaaz behtar karo**:
+In the app, open **Awaaz train karo**:
 
-1. Type a name, for example `Abhay2`.
-2. Pick **English**, **हिंदी** or **Hinglish**, and press **Record (12s)**. Read the sentence shown; **↻ Doosra sentence** gives another one.
-3. Do it once for each of the three kinds. The line under the name shows which kinds that voice already has.
+1. **Kis awaaz mein:** pick an existing voice (for example `Abhay`) to improve it, or **+ Nayi awaaz** and type a name.
+2. Pick **English**, **हिंदी** or **Hinglish**, then press **Record (12s)** and read the sentence shown. **↻ Doosra sentence** gives another one.
+3. Press **Bolo** to listen. Not happy with it? Record again.
+   - Every recording is kept as a *take*.
+   - The newest take is used by default.
+   - **↺ Pichla take** steps back to older takes.
+   - **Reset** removes your takes and goes back to the voice's original recording.
+4. Do this for each of the three kinds. The line under the picker shows which kinds the voice has.
 
-Each sentence then uses the recording for its own kind: English text uses the English recording, Hindi text the Hindi one, and Roman Hinglish the Hinglish one.
-If one is missing, Hinglish and Hindi stand in for each other, then the shared recording is used.
+Each sentence uses the take for its own kind. If one is missing, Hinglish and Hindi stand in for each other.
 
-**Noise cancel** is on by default. It runs RNNoise (`nnnoiseless`, pure Rust, on the device) plus an 80 Hz high-pass and level normalisation before the voice is encoded.
-A noisy reference makes the clone copy the room and the mic hiss, not just the voice.
+**Why one take, not all of them joined?** This was measured on Abhay's voice, using speaker similarity against the real recordings. Joining two 10 s takes into one 21 s reference made Hindi and Hinglish clearly *less* similar (0.58 → 0.47 and 0.62 → 0.42). The model works best with about 10–12 s of clean speech.
+
+**Noise cancel** is off by default. Turn it on only in a noisy place. It runs RNNoise (`nnnoiseless`, pure Rust, on the device), an 80 Hz high-pass and level normalisation. On quiet recordings it lowered similarity in most tests, because it removes some of the voice texture along with the noise.
 
 Use a quiet room, hold the phone about an arm's length away, and speak normally.
 
-CLI equivalent: `awaaz add-voice Abhay2 rec.wav --slot hinglish --clean`. To test only the noise canceller: `awaaz denoise in.wav out.wav`.
+CLI: `awaaz add-take Abhay rec.wav --slot hinglish [--clean]`, `awaaz prev-take Abhay --slot hinglish`, `awaaz clear-takes Abhay --slot hinglish`, `awaaz denoise in.wav out.wav`.
+
+## In-app update
+
+At start-up the app checks the GitHub releases of this repo, without a login, for a newer `awaaz-vX.Y.Z` release. If it finds one, it shows **Naya version … aaya hai → Update karo**. You can also check by hand with **Settings → Update check karo**.
+
+- **Android:**
+  1. The system download manager fetches the APK, with a notification.
+  2. Then the Android installer opens. The first time, Android asks you to allow installs from Awaaz.
+  3. Every release is signed with the same key, so the update installs over the old app and keeps your voices and models.
+- **Windows:** the app downloads the zip and closes. A small PowerShell step copies the new files over the old ones and starts the new version. Tested: 0.2.0 updated itself to 0.2.1 this way.
 
 ## Speed
 

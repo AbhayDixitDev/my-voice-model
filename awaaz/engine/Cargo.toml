@@ -1,12 +1,13 @@
 [package]
 name = "awaaz"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
 half = "2.7.1"
 hound = "3.5.1"
+
 # RNNoise (pure Rust): cleans voice recordings before cloning
 nnnoiseless = { version = "0.5", default-features = false }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "half", "load-dynamic", "api-24"] }

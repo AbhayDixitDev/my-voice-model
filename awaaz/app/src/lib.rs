@@ -12,6 +12,7 @@ slint::include_modules!();
 
 mod audio;
 mod download;
+mod update;
 #[cfg(target_os = "android")]
 mod android;
 
@@ -32,7 +33,35 @@ enum Cmd {
     LowRam(bool),
     /// Load the model + voice ahead of time so the first "Bolo" starts at once.
     Warm { voice: String },
-    SlotInfo { name: String },
+    /// Refresh the recordings / takes lines for voice `name`, type `kind`.
+    SlotInfo { name: String, kind: Kind },
+    PrevTake { name: String, kind: Kind },
+    ClearTakes { name: String, kind: Kind },
+}
+
+fn kind_label(k: Kind) -> &'static str { match k { Kind::English => "English", Kind::Hindi => "हिंदी", Kind::Hinglish => "Hinglish" } }
+
+fn take_info(engine: &Engine, name: &str, kind: Kind) -> String {
+    match engine.take_status(name, kind) {
+        (0, _) => String::new(),
+        (n, pos) => format!("{}: {n} take, abhi #{pos} use ho raha hai{}", kind_label(kind), if pos == 1 { " (sabse naya)" } else { "" }),
+    }
+}
+
+/// Voices + the "new voice" entry, for the recording target picker.
+fn rec_targets(voices: &[String]) -> slint::ModelRc<slint::SharedString> {
+    let mut v: Vec<slint::SharedString> = voices.iter().map(|s| s.into()).collect();
+    v.push("+ Nayi awaaz".into());
+    slint::ModelRc::new(slint::VecModel::from(v))
+}
+
+/// The voice a recording goes to: the picked one, or the typed name for a new voice.
+fn rec_target_name(ui: &AppWindow) -> String {
+    use slint::Model;
+    let targets = ui.get_rec_targets();
+    let i = ui.get_rec_target().max(0) as usize;
+    if i + 1 < targets.row_count() { return targets.row_data(i).map(|s| s.to_string()).unwrap_or_default(); }
+    ui.get_new_voice_name().chars().filter(|c| c.is_alphanumeric() || *c == '_').collect()
 }
 
 struct Paths { models: PathBuf, voices: PathBuf, output: PathBuf, data: PathBuf }
@@ -48,17 +77,22 @@ fn last_kind(data: &Path) -> Kind {
 fn slot_info(engine: &Engine, name: &str) -> String {
     if name.is_empty() || !engine.voices().iter().any(|v| v == name) { return String::new(); }
     let parts: Vec<String> = engine.slots(name).iter()
-        .map(|(k, have)| format!("{} {}", match k { Kind::English => "English", Kind::Hindi => "हिंदी", Kind::Hinglish => "Hinglish" }, if *have { "✓" } else { "–" }))
+        .map(|(k, have)| format!("{} {}", kind_label(*k), if *have { "✓" } else { "–" }))
         .collect();
     format!("'{name}' ke recordings: {}", parts.join(" · "))
 }
 
+/// Write the built-in voice once. After that the user's own takes may replace its files, so a
+/// marker stops later starts from putting the old built-in recordings back.
 fn install_builtin(voices: &Path) {
     let _ = std::fs::create_dir_all(voices);
+    let marker = voices.join(".builtin_v1");
+    if marker.exists() { return; }
     for (name, bytes) in BUILTIN {
         let p = voices.join(name);
         if !p.exists() { let _ = std::fs::write(&p, bytes); }
     }
+    let _ = std::fs::write(marker, b"");
 }
 
 /// Run the app. `data_dir` is private app storage; `output_dir` is where saved WAVs go.
@@ -77,6 +111,7 @@ pub fn run(data_dir: PathBuf, output_dir: PathBuf) -> Result<()> {
     let voices_list = Engine::new(&paths.models, &paths.voices, threads).voices();
     let model: Vec<slint::SharedString> = voices_list.iter().map(|v| v.into()).collect();
     ui.set_voices(slint::ModelRc::new(slint::VecModel::from(model)));
+    ui.set_rec_targets(rec_targets(&voices_list));
 
     let (tx, rx) = mpsc::channel::<Cmd>();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -119,7 +154,7 @@ pub fn run(data_dir: PathBuf, output_dir: PathBuf) -> Result<()> {
         let tx = tx.clone(); let ui_w = ui.as_weak();
         ui.on_record_voice(move || {
             let ui = ui_w.unwrap();
-            let name: String = ui.get_new_voice_name().chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
+            let name = rec_target_name(&ui);
             if name.is_empty() { ui.set_status("Pehle nayi awaaz ka naam likho.".into()); return; }
             #[cfg(target_os = "android")]
             if !android::ensure_record_permission() {
@@ -130,16 +165,85 @@ pub fn run(data_dir: PathBuf, output_dir: PathBuf) -> Result<()> {
             let _ = tx.send(Cmd::Record { name, kind, clean: ui.get_noise_clean() });
         });
     }
+    // recording target / type changed: refresh what that voice already has
+    let refresh = {
+        let (tx, ui_w) = (tx.clone(), ui.as_weak());
+        move || {
+            let ui = ui_w.unwrap();
+            let kind = Kind::ALL[ui.get_rec_kind().clamp(0, 2) as usize];
+            let _ = tx.send(Cmd::SlotInfo { name: rec_target_name(&ui), kind });
+        }
+    };
+    { let r = refresh.clone(); ui.on_new_name_edited(move |_| r()); }
+    { let r = refresh.clone(); ui.on_rec_target_changed(move || r()); }
+    let target = {
+        let ui_w = ui.as_weak();
+        move || { let ui = ui_w.unwrap(); (rec_target_name(&ui), Kind::ALL[ui.get_rec_kind().clamp(0, 2) as usize]) }
+    };
     {
-        let tx = tx.clone();
-        ui.on_new_name_edited(move |t| {
-            let name: String = t.chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
-            let _ = tx.send(Cmd::SlotInfo { name });
-        });
+        let (tx, t) = (tx.clone(), target.clone());
+        ui.on_prev_take(move || { let (name, kind) = t(); let _ = tx.send(Cmd::PrevTake { name, kind }); });
     }
+    {
+        let (tx, t) = (tx.clone(), target.clone());
+        ui.on_clear_takes(move || { let (name, kind) = t(); let _ = tx.send(Cmd::ClearTakes { name, kind }); });
+    }
+    refresh();
     { let tx = tx.clone(); let vn = voice_name.clone(); ui.on_voice_changed(move |_| { let _ = tx.send(Cmd::Warm { voice: vn() }); }); }
     // warm the engine right away (model + voice), so the first "Bolo" has no load wait
     if ready { let _ = tx.send(Cmd::Warm { voice: voice_name() }); }
+
+    // in-app update: own threads, so speaking is never blocked by a check or a download
+    ui.set_app_version(update::current().into());
+    let pending: Arc<Mutex<Option<update::Release>>> = Arc::new(Mutex::new(None));
+    let check = {
+        let (w, pending) = (ui.as_weak(), pending.clone());
+        move |manual: bool| {
+            let (w, pending) = (w.clone(), pending.clone());
+            std::thread::spawn(move || match update::check() {
+                Ok(Some(r)) => {
+                    let (v, n) = (r.version.clone(), r.notes.clone());
+                    *pending.lock().unwrap() = Some(r);
+                    set_ui(&w, move |ui| {
+                        ui.set_update_version(v.into());
+                        ui.set_update_notes(n.into());
+                        // test hook (like AWAAZ_AUTOSPEAK): install right away
+                        if std::env::var_os("AWAAZ_AUTOUPDATE").is_some() { ui.invoke_install_update(); }
+                    });
+                }
+                Ok(None) => if manual { status(&w, format!("Aap latest version ({}) par ho.", update::current())); },
+                Err(e) => if manual { status(&w, format!("Update check nahi hua: {e:#}")); },
+            });
+        }
+    };
+    check(false); // quietly, at start-up
+    { let check = check.clone(); ui.on_check_update(move || { check(true); }); }
+    {
+        let (w, pending) = (ui.as_weak(), pending.clone());
+        ui.on_install_update(move || {
+            let Some(rel) = pending.lock().unwrap().clone() else { return };
+            let w = w.clone();
+            set_ui(&w, |ui| { ui.set_updating(true); ui.set_update_progress(0.0); });
+            status(&w, format!("Version {} download ho raha hai...", rel.version));
+            std::thread::spawn(move || {
+                let w2 = w.clone();
+                let mut last = 0u64;
+                let res = update::install(&rel, &mut |done, total| {
+                    if done.saturating_sub(last) < (1 << 20) && done < total { return; } // ~every MB
+                    last = done;
+                    let p = done as f32 / total.max(1) as f32;
+                    let msg = format!("Update download: {} / {} MB", done >> 20, total >> 20);
+                    set_ui(&w2, move |ui| { ui.set_update_progress(p); ui.set_status(msg.into()); });
+                });
+                set_ui(&w, |ui| { ui.set_updating(false); ui.set_update_progress(-1.0); });
+                match res {
+                    // Android: the system installer is open now
+                    Ok(()) => status(&w, "Installer khul gaya. 'Update' / 'Install' dabao. (Pehli baar 'Is source se allow karo' on karna padega.)"),
+                    Err(e) => status(&w, format!("Update nahi hua: {e:#}")),
+                }
+            });
+        });
+    }
     // smoke test hook: AWAAZ_AUTOSPEAK="text" speaks once at start-up (used by CI / local checks)
     if let Ok(t) = std::env::var("AWAAZ_AUTOSPEAK") {
         ui.set_text(t.into());
@@ -195,9 +299,26 @@ fn worker(rx: mpsc::Receiver<Cmd>, weak: slint::Weak<AppWindow>, cancel: Arc<Ato
                 }
                 Ok(())
             }
-            Cmd::SlotInfo { name } => {
-                let info = slot_info(&engine, &name);
-                set_ui(&weak, move |ui| ui.set_slot_info(info.into()));
+            Cmd::SlotInfo { name, kind } => {
+                let (info, takes) = (slot_info(&engine, &name), take_info(&engine, &name, kind));
+                set_ui(&weak, move |ui| { ui.set_slot_info(info.into()); ui.set_take_info(takes.into()); });
+                Ok(())
+            }
+            Cmd::PrevTake { name, kind } => {
+                let (n, pos) = engine.use_previous_take(&name, kind)?;
+                let _ = engine.warm(&name, kind);
+                let takes = take_info(&engine, &name, kind);
+                set_ui(&weak, move |ui| ui.set_take_info(takes.into()));
+                status(&weak, if n < 2 { "Abhi ek hi take hai, aur record karo.".to_string() }
+                              else { format!("{} ab take #{pos} (of {n}) use karega. Bolo dabake sun lo.", kind_label(kind)) });
+                Ok(())
+            }
+            Cmd::ClearTakes { name, kind } => {
+                engine.clear_takes(&name, kind)?;
+                let _ = engine.warm(&name, kind);
+                let (info, takes) = (slot_info(&engine, &name), take_info(&engine, &name, kind));
+                set_ui(&weak, move |ui| { ui.set_slot_info(info.into()); ui.set_take_info(takes.into()); });
+                status(&weak, format!("'{name}' ki {} recordings hata di (original wapas).", kind_label(kind)));
                 Ok(())
             }
             Cmd::Speak { text, voice } => {
@@ -290,24 +411,28 @@ error: {:?}
                 let pcm24: Vec<f32> = pcm24.iter().map(|v| v * (0.7 / peak)).collect();
                 let tmp = paths.voices.join(".recording.wav");
                 awaaz::wav::write_pcm16(&tmp, &pcm24)?;
-                let added = engine.add_voice_for(&name, &tmp, Some(kind), clean);
+                // every recording is a new take of this voice; the newest take is used
+                let added = engine.add_take(&name, &tmp, kind, clean);
                 let _ = std::fs::remove_file(&tmp);
                 added?;
                 status(&weak, "Awaaz taiyaar ho rahi hai...");
                 let _ = engine.warm(&name, kind); // encode now, so the next Bolo is instant
                 let list = engine.voices();
                 let idx = list.iter().position(|v| *v == name).unwrap_or(0) as i32;
-                let info = slot_info(&engine, &name);
-                let missing: Vec<&str> = engine.slots(&name).iter().filter(|(_, h)| !h)
-                    .map(|(k, _)| match k { Kind::English => "English", Kind::Hindi => "हिंदी", Kind::Hinglish => "Hinglish" }).collect();
+                let (info, takes) = (slot_info(&engine, &name), take_info(&engine, &name, kind));
+                let missing: Vec<&str> = engine.slots(&name).iter().filter(|(_, h)| !h).map(|(k, _)| kind_label(*k)).collect();
                 set_ui(&weak, move |ui| {
                     let m: Vec<slint::SharedString> = list.iter().map(|v| v.into()).collect();
                     ui.set_voices(slint::ModelRc::new(slint::VecModel::from(m)));
                     ui.set_voice_index(idx);
+                    // keep the picker on this voice (a new voice now has its own entry)
+                    ui.set_rec_targets(rec_targets(&list));
+                    ui.set_rec_target(idx);
                     ui.set_slot_info(info.into());
-                    let next = if missing.is_empty() { "Ab Bolo dabao.".to_string() }
+                    ui.set_take_info(takes.into());
+                    let next = if missing.is_empty() { "Bolo dabake sun lo; pasand na aaye toh dobara record karo ya '↺ Pichla take' dabao.".to_string() }
                                else { format!("Behtar result ke liye {} bhi record karo.", missing.join(", ")) };
-                    ui.set_status(format!("'{}' ki recording save ho gayi. {next}", ui.get_new_voice_name()).into());
+                    ui.set_status(format!("'{name}' ka naya {} take save ho gaya. {next}", kind_label(kind)).into());
                 });
                 Ok(())
             }
