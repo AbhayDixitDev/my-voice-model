@@ -1,6 +1,6 @@
 [package]
 name = "awaaz-app"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Awaaz: text to speech in your own voice, on-device (English, Hindi, Hinglish)"
 

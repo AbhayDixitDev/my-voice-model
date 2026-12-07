@@ -156,7 +156,32 @@ const HINGLISH: &[(&str, &str, bool)] = &[
     ("ek","एक",false),("teen","तीन",true),("char","चार",true),("paanch","पाँच",false),("panch","पाँच",false),("chhe","छह",false),("saat","सात",false),("aath","आठ",false),("nau","नौ",false),("das","दस",false),("pehla","पहला",false),("pehle","पहले",false),("pahle","पहले",false),("doosra","दूसरा",false),("dusra","दूसरा",false),("baad","बाद",false),("andar","अंदर",false),("bahar","बाहर",false),("upar","ऊपर",false),("neeche","नीचे",false),("niche","नीचे",false),("saath","साथ",false),("sath","साथ",false),("bina","बिना",false),("yahan","यहाँ",false),("yaha","यहाँ",false),("wahan","वहाँ",false),("waha","वहाँ",false),
     ("namaste","नमस्ते",false),("namaskar","नमस्कार",false),("shukriya","शुक्रिया",false),("dhanyawad","धन्यवाद",false),("haan","हाँ",false),("han","हाँ",false),("ji","जी",false),("arre","अरे",false),("are","अरे",true),("yaar","यार",false),("yar","यार",false),("bas","बस",false),("sirf","सिर्फ़",false),("shuru","शुरू",false),("khatam","ख़त्म",false),("jaldi","जल्दी",false),("dheere","धीरे",false),
     ("video","वीडियो",true),("channel","चैनल",true),("subscribe","सब्सक्राइब",true),("like","लाइक",true),("comment","कमेंट",true),("share","शेयर",true),
+    // Hindi words that are also English words: inside a Hinglish sentence the Hindi reading wins
+    // (otherwise "lag raha hai" is read as "leg", "dil se suno" as "sun").
+    ("lag","लग",true),("laga","लगा",false),("lagi","लगी",false),("lage","लगे",false),("lagta","लगता",false),("lagti","लगती",false),("lagte","लगते",false),("lagega","लगेगा",false),("lagegi","लगेगी",false),("lagna","लगना",false),
+    ("sun","सुन",true),("suno","सुनो",false),("suna","सुना",false),("sunte","सुनते",false),("sunkar","सुनकर",false),("man","मन",true),("door","दूर",true),("pal","पल",true),("rang","रंग",true),("dam","दम",true),("tan","तन",true),("dhan","धन",false),
+    ("ban","बन",true),("bana","बना",false),("bani","बनी",false),("bane","बने",false),("banta","बनता",false),("banana","बनाना",true),("banaya","बनाया",false),("banake","बनाके",false),
+    ("beta","बेटा",true),("beti","बेटी",false),("pita","पिता",true),("mata","माता",false),("maa","माँ",false),("papa","पापा",true),("bat","बात",true),("bal","बल",true),("mar","मर",true),("mara","मरा",false),("so","सो",true),("sona","सोना",false),("gaye","गए",false),
+    ("pi","पी",true),("piyo","पियो",false),("pina","पीना",false),("peena","पीना",false),("pita","पिता",true),
+    ("banane","बनाने",false),("banata","बनाता",false),("banati","बनाती",false),("banate","बनाते",false),("lana","लाना",false),("laana","लाना",false),("lao","लाओ",false),("laya","लाया",false),
+    ("padh","पढ़",false),("padhna","पढ़ना",false),("padhte","पढ़ते",false),("padha","पढ़ा",false),("padhai","पढ़ाई",false),("likh","लिख",false),("likhna","लिखना",false),("likha","लिखा",false),
+    ("mann","मन",false),("usme","उसमें",false),("usmein","उसमें",false),("unme","उनमें",false),("unmein","उनमें",false),("khidki","खिड़की",false),("ladka","लड़का",false),("ladki","लड़की",false),("badhiya","बढ़िया",false),
+    ("thik","ठीक",false),("theek","ठीक",false),("mahina","महीना",false),("mahine","महीने",false),("apna","अपना",false),("apne","अपने",false),("apni","अपनी",false),("dono","दोनों",false),("sirf","सिर्फ़",false),("zaroor","ज़रूर",false),("jaroor","ज़रूर",false),
+    ("lamba","लंबा",false),("lambi","लंबी",false),("lambe","लंबे",false),("kamra","कमरा",false),("kamre","कमरे",false),("rona","रोना",false),("roti","रोटी",false),("rani","रानी",false),("raja","राजा",false),("chai","चाय",true),("samosa","समोसा",true),("jaan","जान",false),("jan","जन",true),("dil","दिल",true),("pyaar","प्यार",false),("pyar","प्यार",false),
 ];
+
+// ------------------------------------------------------------------ common English words
+
+/// Everyday English words (SCOWL sizes 10-50, no proper names; see assets/SCOWL_LICENSE).
+/// Only these get the English (CMU) pronunciation inside Hindi/Hinglish text: the CMU
+/// dictionary also lists surnames and rare words ("lambe", "jana", "kamra"), which would
+/// otherwise hijack ordinary Hindi words.
+const COMMON_EN: &str = include_str!("../assets/common_en.txt");
+
+fn is_common_english(w: &str) -> bool {
+    static S: OnceLock<std::collections::HashSet<&'static str>> = OnceLock::new();
+    S.get_or_init(|| COMMON_EN.lines().map(str::trim).filter(|l| !l.is_empty()).collect()).contains(w)
+}
 
 fn hinglish() -> &'static HashMap<&'static str, (&'static str, bool)> {
     static M: OnceLock<HashMap<&'static str, (&'static str, bool)>> = OnceLock::new();
@@ -179,6 +204,8 @@ fn roman_hindi_to_deva(w: &str) -> String {
     let mut out = String::new();
     let mut i = 0;
     let mut prev_cons = false;
+    let mut prev_r: &str = "";      // previous consonant (roman), for geminates
+    let mut seen_vowel = false;     // a vowel has been written in this word
     while i < b.len() {
         let rest = &s[i..];
         if let Some(&(r, ind, mat)) = VOW.iter().find(|(r, _, _)| rest.starts_with(r)) {
@@ -190,6 +217,7 @@ fn roman_hindi_to_deva(w: &str) -> String {
                 out.push_str(ind);
             }
             prev_cons = false;
+            seen_vowel = true;
             i += r.len();
             continue;
         }
@@ -205,9 +233,19 @@ fn roman_hindi_to_deva(w: &str) -> String {
             if nasal_ok && !prev_cons && !out.is_empty() && next_is_cons {
                 out.push('ं'); i += 1; continue;
             }
-            if prev_cons { out.push('्'); }
+            if prev_cons {
+                // Hindi spelling keeps the inherent 'a' between most consonants (the reader drops
+                // it): chalta -> चलता, apne -> अपने, karke -> करके. A real conjunct (virama) only:
+                //   word-initial cluster (kya, pyaar, swagat), doubled consonant (pakka, bachche),
+                //   y / r / v as the second consonant (satya, mitra), or a word-final cluster (sampark).
+                let geminate = r == prev_r;
+                let word_final = next.is_empty();
+                if geminate && word_final { i += r.len(); continue; } // mann -> मन
+                if !seen_vowel || geminate || matches!(r, "y" | "r" | "v" | "w") || word_final { out.push('्'); }
+            }
             out.push_str(d);
             prev_cons = true;
+            prev_r = r;
             i += r.len();
             continue;
         }
@@ -225,8 +263,12 @@ pub fn latin_word_to_deva(word: &str) -> String {
     let lw = word.to_lowercase();
     if let Some(&(d, _)) = hinglish().get(lw.as_str()) { return d.to_string(); }
     if lw.chars().all(|c| c.is_ascii_digit()) { return number_to_hindi(lw.parse().unwrap_or(0)); }
-    if !looks_hinglish(&lw) {
+    // everyday English words keep their English sound (meeting, school, need), everything else
+    // is read as Roman Hindi
+    if is_common_english(&lw) {
         if let Some(p) = cmu_lookup(&lw) { return arpabet_to_deva(&p); }
+    }
+    if !looks_hinglish(&lw) {
         // acronyms like API, HTML: spell the letters
         if word.len() <= 5 && word.chars().all(|c| c.is_ascii_uppercase()) {
             return word.chars().filter_map(|c| cmu_lookup(&c.to_ascii_lowercase().to_string())).map(|p| arpabet_to_deva(&p)).collect::<Vec<_>>().join(" ");
@@ -333,8 +375,16 @@ mod tests {
         assert_eq!((r[2].lang, r[2].kind), (Lang::Hi, Kind::Hindi));
         assert!(r[1].text.contains("दोस्तों आज हम समझेंगे"));
         assert_eq!(number_to_hindi(2026), "दो हज़ार छब्बीस");
-        assert_eq!(roman_hindi_to_deva("samjhenge"), "सम्झेंगे");
-        assert_eq!(roman_hindi_to_deva("sampark"), "संपर्क");
+        // Hindi words that the English dictionary also lists must stay Hindi
+        assert_eq!(to_devanagari("lambe"), "लंबे");
+        assert_eq!(to_devanagari("lag raha hai"), "लग रहा है");
+        assert_eq!(to_devanagari("kamra"), "कमरा");
+        assert_eq!(roman_hindi_to_deva("samjhenge"), "समझेंगे");
+        assert_eq!(roman_hindi_to_deva("chalta"), "चलता");
+        assert_eq!(roman_hindi_to_deva("karke"), "करके");
+        assert_eq!(roman_hindi_to_deva("pakka"), "पक्का");
+        assert_eq!(roman_hindi_to_deva("pyaar"), "प्यार");
+        assert_eq!(roman_hindi_to_deva("kitna"), "कितना");        assert_eq!(roman_hindi_to_deva("sampark"), "संपर्क");
         assert_eq!(roman_hindi_to_deva("bandar"), "बंदर");
     }
 }

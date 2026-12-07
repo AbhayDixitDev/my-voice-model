@@ -21,7 +21,7 @@ text ─► text front-end ─► English sentence ─────► English Po
 - **Models:** [Kyutai Pocket TTS](https://huggingface.co/kyutai/pocket-tts) (English, ONNX export by KevinAHM) and
   [Saryps Labs Pocket TTS Hindi](https://huggingface.co/saryps-labs/pocket-tts-hindi). Both clone a voice from a few seconds of audio,
   and both run as int8 ONNX graphs on ONNX Runtime (CPU).
-- **Hinglish:** each sentence is routed by script and by a Hinglish word list. For the Hindi model, Roman Hindi words go through a
+- **Hinglish:** Roman Hindi words that the English dictionary also lists (surnames and rare words like "lambe", "jana", "kamra", or everyday collisions like "lag", "sun", "door") are read as Hindi. Only everyday English words (SCOWL list) get the English sound. Each sentence is routed by script and by a Hinglish word list. For the Hindi model, Roman Hindi words go through a
   dictionary plus phonetic rules, English words go through the CMU Pronouncing Dictionary (ARPAbet to Devanagari), and numbers become
   Hindi words. For example, "Doston, aaj hum samjhenge ki variable kya hota hai" becomes
   "दोस्तों, आज हम समझेंगे की वेरीअबल क्या होता है".
